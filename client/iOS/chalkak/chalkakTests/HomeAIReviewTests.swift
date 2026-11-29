@@ -544,6 +544,147 @@ struct HomeAIReviewTests {
         #expect(!model.showsFeedbackPollingTimeout)
     }
 
+    // MARK: - 피드에서 지운 게시물 (#1069)
+
+    @Test("오늘 사진을 지우면 그 게시물의 AI 리뷰를 조회 대상에서 뺀다")
+    func deletingTodayPostStopsItsReview() async {
+        // Given 맨 위 카드가 승인된 오늘 사진(postID "10")이고, AI 리뷰 상태가 "받기 전"(none)
+        // When  홈이 게시물 "10" 삭제를 전달받는다
+        // Then  feedbackPostID가 nil, 맨 위 카드가 게시물 "10"의 사진이 아니고, AI 안내 메시지가 nil
+        let repository = ReviewRepositoryProbe(fetches: [
+            .value(Self.review(.none)), .failure(.http(statusCode: 404, message: nil))
+        ])
+        let sleep = ReviewSleepProbe()
+        let loader = DeletedPostLoaderProbe(posts: [DeletedPostLoaderProbe.post("10", on: Self.heroDate)])
+        let model = await Self.homeWithObservedReview(loader, repository: repository, sleep: sleep)
+        loader.posts = []
+
+        let reload = model.removeDeletedPost("10")
+
+        // 다시 불러오기를 기다리기 전에 이미 빠져 있어야, 홈이 먼저 다시 보여도 지운 게시물을 조회하지 않는다.
+        #expect(model.feedbackPostID == nil)
+        #expect(Self.heroPostID(model) != "10")
+        await reload.value
+        await Self.reactivateHome(model, sleep: sleep)
+        #expect(model.feedbackPostID == nil)
+        #expect(Self.heroPostID(model) != "10")
+        #expect(model.viewState.aiReview.message == nil)
+    }
+
+    @Test("오늘 사진을 지우면 홈을 다시 불러와 맨 위 카드가 업로드 전이 된다")
+    func deletingTodayPostReloadsToBeforeUpload() async {
+        // Given TC 1과 같은 상태. 다시 불러올 때 캘린더에 오늘 게시물이 없다
+        // When  홈이 게시물 "10" 삭제를 전달받는다
+        // Then  맨 위 카드가 .empty, 이번 주 기록의 오늘 칸이 빈다, 피드백 카드가 업로드 전(.beforeUpload)
+        let repository = ReviewRepositoryProbe(fetches: [
+            .value(Self.review(.none)), .failure(.http(statusCode: 404, message: nil))
+        ])
+        let sleep = ReviewSleepProbe()
+        let loader = DeletedPostLoaderProbe(posts: [DeletedPostLoaderProbe.post("10", on: Self.heroDate)])
+        let model = await Self.homeWithObservedReview(loader, repository: repository, sleep: sleep)
+        loader.posts = []
+
+        await model.removeDeletedPost("10").value
+
+        #expect(model.viewState.hero == .empty)
+        let today = model.viewState.week.first { RecordMonth.calendar.isDate($0.date, inSameDayAs: Self.heroDate) }
+        #expect(today != nil)
+        #expect(today?.post == nil)
+        #expect(model.feedbackPhase == .beforeUpload)
+    }
+
+    @Test("다른 날 사진을 지우면 오늘 사진과 AI 리뷰 상태는 그대로다")
+    func deletingAnotherDayKeepsTodayReview() async {
+        // Given 맨 위 카드가 오늘 사진 "10"(AI 리뷰 완료), 이번 주 기록에 어제 사진 "20"이 있다
+        // When  홈이 게시물 "20" 삭제를 전달받는다
+        // Then  맨 위 카드는 게시물 "10" 그대로, AI 리뷰 상태가 completed 그대로, AI 안내 메시지가 nil
+        let repository = ReviewRepositoryProbe(fetches: [.value(Self.review(.completed))])
+        let sleep = ReviewSleepProbe()
+        let yesterday = RecordMonth.calendar.date(byAdding: .day, value: -1, to: Self.heroDate)!
+        let loader = DeletedPostLoaderProbe(posts: [
+            DeletedPostLoaderProbe.post("10", on: Self.heroDate),
+            DeletedPostLoaderProbe.post("20", on: yesterday)
+        ])
+        let model = await Self.homeWithObservedReview(loader, repository: repository, sleep: sleep)
+        #expect(model.viewState.week.contains { $0.post?.postId == "20" })
+        loader.posts = [DeletedPostLoaderProbe.post("10", on: Self.heroDate)]
+
+        await model.removeDeletedPost("20").value
+        // 완료된 리뷰는 같은 게시물이면 다시 조회하지 않고 바로 돌아온다(completedReviewSurvivesReentry).
+        if let postID = model.feedbackPostID { await model.observeAIReview(postID: postID) }
+
+        #expect(Self.heroPostID(model) == "10")
+        #expect(model.viewState.aiReview.review?.status == .completed)
+        #expect(model.viewState.aiReview.message == nil)
+    }
+
+    @Test("삭제 뒤 다시 불러오기가 실패해도 지운 사진의 AI 리뷰를 조회하지 않는다")
+    func deletingTodayPostWithFailedReloadDoesNotFetchReview() async {
+        // Given TC 1과 같은 상태. 다시 불러올 때 캘린더 조회가 실패한다
+        // When  홈이 게시물 "10" 삭제를 전달받는다
+        // Then  맨 위 카드가 불러오기 실패(.error), feedbackPostID가 nil, AI 리뷰 조회 호출 0회, AI 안내 메시지가 nil
+        let repository = ReviewRepositoryProbe(fetches: [
+            .value(Self.review(.none)), .failure(.http(statusCode: 404, message: nil))
+        ])
+        let sleep = ReviewSleepProbe()
+        let loader = DeletedPostLoaderProbe(posts: [DeletedPostLoaderProbe.post("10", on: Self.heroDate)])
+        let model = await Self.homeWithObservedReview(loader, repository: repository, sleep: sleep)
+        let fetchesBeforeDeletion = await repository.fetchIDs.count
+        loader.failsCalendar = true
+
+        await model.removeDeletedPost("10").value
+        await Self.reactivateHome(model, sleep: sleep)
+
+        #expect(model.viewState.hero == .error)
+        #expect(model.feedbackPostID == nil)
+        #expect(await repository.fetchIDs.count - fetchesBeforeDeletion == 0)
+        #expect(model.viewState.aiReview.message == nil)
+    }
+
+    /// 삭제 TC의 Given. `loader`로 홈을 불러오고, 홈 화면처럼 맨 위 카드의 AI 리뷰를 한 번 조회한 뒤
+    /// 피드를 열어 홈이 비활성화된 것처럼 조회를 멈춘다. 첫 조회 결과는 `repository`의 첫 응답이다.
+    private static func homeWithObservedReview(
+        _ loader: DeletedPostLoaderProbe,
+        repository: ReviewRepositoryProbe,
+        sleep: ReviewSleepProbe
+    ) async -> HomeViewModel {
+        let today = heroDate
+        let model = HomeViewModel(
+            initialState: HomeViewState(date: today),
+            loader: loader.loader,
+            dateProvider: { today },
+            isAuthenticated: { true },
+            aiReviewRepository: repository,
+            aiReviewNow: { Date(timeIntervalSince1970: 1_000) },
+            aiReviewSleep: { _ in try await sleep.sleep() }
+        )
+        await model.resume()
+        if let postID = model.feedbackPostID {
+            let observer = Task { await model.observeAIReview(postID: postID) }
+            await sleep.waitForCalls(1)
+            observer.cancel()
+            await observer.value
+        }
+        return model
+    }
+
+    /// 피드를 닫아 홈이 다시 보일 때 HomeScreen이 하는 일을 흉내 낸다.
+    /// HomeScreen은 `feedbackPostID`가 있을 때만 `observeAIReview(postID:)`를 부른다. 첫 조회가 끝나 다음 조회를 기다릴 때까지 돌린다.
+    private static func reactivateHome(_ model: HomeViewModel, sleep: ReviewSleepProbe) async {
+        guard let postID = model.feedbackPostID else { return }
+        let sleepsBefore = await sleep.callCount
+        let observer = Task { await model.observeAIReview(postID: postID) }
+        await sleep.waitForCalls(sleepsBefore + 1)
+        observer.cancel()
+        await observer.value
+    }
+
+    /// 맨 위 카드가 사진(`.photo`)이면 그 게시물 ID, 아니면 nil.
+    private static func heroPostID(_ model: HomeViewModel) -> String? {
+        guard case let .photo(photo) = model.viewState.hero else { return nil }
+        return photo.postID
+    }
+
     /// 안내 카드 TC의 오늘 날짜. 한 주(9/6–9/12)가 한 달 안에 있어 달력 조회가 한 번이다.
     private static let heroDate = RecordMonth.calendar.date(from: DateComponents(year: 2026, month: 9, day: 9))!
 
@@ -623,6 +764,49 @@ private final class HeroLoaderProbe {
             thumbnailImageSource: .remote(URL(string: "https://example.com/today-thumb.webp")!),
             status: todayStatus
         )])
+    }
+}
+
+/// 삭제 TC용 가짜 로더. 캘린더는 `posts`(승인된 게시물들)를 돌려주고, `failsCalendar`가 true면 실패한다.
+/// 테스트가 삭제 전에 `posts`를 바꿔 "서버에서 지워진 뒤 다시 불러온 결과"를 정한다.
+/// 오늘 게시물이 캘린더에 없으면 오늘 상태 조회는 "올리지 않음"이라 맨 위 카드는 업로드 전(.empty)이 된다.
+@MainActor
+private final class DeletedPostLoaderProbe {
+    var posts: [RecordPost]
+    var failsCalendar = false
+
+    init(posts: [RecordPost]) {
+        self.posts = posts
+    }
+
+    /// `date`에 올린 승인된 게시물 `postID`.
+    nonisolated static func post(_ postID: String, on date: Date) -> RecordPost {
+        RecordPost(
+            postId: postID,
+            topicDate: date,
+            thumbnailImageSource: .remote(URL(string: "https://example.com/\(postID).webp")!),
+            status: .approved
+        )
+    }
+
+    nonisolated var loader: HomeDataLoader {
+        HomeDataLoader(
+            today: { date in
+                DisplayContent(topicDate: date, topic: "주제", page: DisplayPage(photos: [], currentPage: 1, hasNext: false, randomSeed: nil))
+            },
+            ranking: { _ in [] },
+            calendar: { month in try await self.calendar(month) },
+            detail: { _ in throw AIReviewError.network },
+            banners: { page, pageSize in BannerPage(currentPage: page, pageSize: pageSize, hasNext: false, banners: []) },
+            postStatus: {
+                PhotoUploadTodayPostStatus(topicDate: Date(timeIntervalSince1970: 0), isPosted: false, postID: nil, moderationStatus: nil)
+            }
+        )
+    }
+
+    private func calendar(_ month: RecordMonth) throws -> RecordCalendar {
+        if failsCalendar { throw AIReviewError.network }
+        return RecordCalendar(month: month, posts: posts)
     }
 }
 

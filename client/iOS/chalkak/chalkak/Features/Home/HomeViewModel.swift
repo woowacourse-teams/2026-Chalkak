@@ -139,6 +139,32 @@ final class HomeViewModel {
         )
     }
 
+    /// 피드에서 내 게시물을 지웠을 때 홈에서 그 게시물을 뺀다. `ContentView.handleDeletedPost`가 부른다.
+    /// - 지운 게시물이 맨 위 카드(`viewState.hero`)면 AI 리뷰 조회를 멈추고 카드를 불러오는 중(`.loading`)으로 바꾼다.
+    ///   이 변경은 돌려준 Task를 기다리기 전에 끝난다. 그래서 피드가 닫혀 홈이 먼저 다시 보여도 `feedbackPostID`가 nil이라
+    ///   홈 화면이 지운 게시물의 AI 리뷰를 조회하지 않는다(조회하면 서버가 404를 돌려줘 안내창이 뜬다. 근거: 이슈 #1069).
+    /// - 이번 주 기록(`viewState.week`)에서도 뺀다.
+    /// - 그다음 홈을 다시 불러와 맨 위 카드에 무엇을 보일지 서버 결과로 정한다. 돌려준 Task가 이 다시 불러오기다.
+    /// 예: 맨 위 카드가 게시물 "10"일 때 `removeDeletedPost("10")` → 바로 `hero == .loading`,
+    ///     다시 불러온 캘린더에 오늘 게시물이 없으면 `.empty`. 다른 날 게시물을 지우면 맨 위 카드와 AI 리뷰는 그대로다.
+    @discardableResult
+    func removeDeletedPost(_ postID: String) -> Task<Void, Never> {
+        if case let .photo(photo) = viewState.hero, photo.postID == postID {
+            cancelAIReview()
+            aiReviewPostID = nil
+            viewState.aiReview = HomeAIReviewState()
+            viewState.hero = .loading
+        }
+        for index in viewState.week.indices where viewState.week[index].post?.postId == postID {
+            viewState.week[index].post = nil
+        }
+        // 삭제 전에 시작한 불러오기는 지운 게시물을 다시 넣을 수 있어 멈추고 새로 불러온다.
+        cancelHomeLoading()
+        return Task { [weak self] in
+            await self?.load(showRefreshIndicator: false)
+        }
+    }
+
     func resume() async {
         await resolveIssueExperiment()
         await load(showRefreshIndicator: false)
