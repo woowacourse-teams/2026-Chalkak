@@ -585,7 +585,7 @@ struct FeedScreen: View {
         transitionSource = zoomRegistry?.source(for: zoomSource) ?? transitionSource
     }
 
-    // 화면 왼쪽 가장자리에서 시작한 스와이프로 닫는다. 끄는 동안 사진이 출발 뷰 쪽으로 따라간다.
+    // 화면 어디서나 오른쪽으로 밀어 닫는다. 끄는 동안 사진이 출발 뷰 쪽으로 따라간다.
     private var backSwipeGesture: FeedBackSwipeGesture {
         FeedBackSwipeGesture(
             canBegin: { usesPhotoTransition && !isClosing && !isPhotoMoving && !isPhotoInteracting },

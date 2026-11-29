@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 한 작가가 공개한 사진을 전시와 같은 2열 그리드로 모아 본다.
 /// 탑바의 뒤로 가기는 고정이고, 작가 사인은 처음에 크게 보였다가 스크롤하면 탑바 가운데로 줄어든다.
-/// push 화면처럼 오른쪽에서 밀려 들어오고, 닫을 때(뒤로 가기·왼쪽 가장자리 백 스와이프)는 오른쪽으로 밀려 나간다.
+/// push 화면처럼 오른쪽에서 밀려 들어오고, 닫을 때(뒤로 가기·백 스와이프)는 오른쪽으로 밀려 나간다.
 /// 배경과 콘텐츠를 한 덩어리로 옮겨, 늦게 그려지는 사진도 화면과 함께 움직인다.
 /// 사진을 누르면 `onSelectPost`로 피드를 연다.
 struct AuthorPostsScreen: View {
@@ -60,7 +60,7 @@ struct AuthorPostsScreen: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .simultaneousGesture(backSwipeGesture)
+        .gesture(backSwipeGesture)
         .allowsHitTesting(!isClosing)
         .onAppear { open() }
         .task(id: ObjectIdentifier(viewModel)) {
@@ -113,36 +113,49 @@ struct AuthorPostsScreen: View {
         )
     }
 
-    // 화면 왼쪽 가장자리에서 시작한 스와이프로 닫는다. 끄는 만큼 화면이 오른쪽으로 따라온다.
-    // 화면이 손을 따라 움직이므로 위치는 화면 밖(global) 기준으로 잰다.
-    private var backSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: Metrics.backSwipeMinimumDistance, coordinateSpace: .global)
-            .onChanged { value in
-                guard !isClosing, screenWidth > 0 else { return }
-                if !isBackSwiping {
-                    guard !isTransitioning,
-                          value.startLocation.x <= FeedBackSwipeGesture.edgeWidth,
-                          value.translation.width > abs(value.translation.height) else { return }
-                    isBackSwiping = true
-                    isTransitioning = true
-                    backSwipeTracking = FeedBackSwipeTracking()
-                }
-                backSwipeTracking.update(to: value.translation)
-                progress = 1 - min(backSwipeTracking.distance / screenWidth, 1)
-            }
-            .onEnded { value in
-                guard isBackSwiping else { return }
-                isBackSwiping = false
-                guard !isClosing else { return }
-                backSwipeTracking.update(to: value.translation)
-                // 오른쪽으로 밀수록 진행도는 줄어든다.
-                let releaseVelocity = -backSwipeTracking.horizontalVelocity(value.velocity) / screenWidth
-                if backSwipeTracking.projectedDistance(to: value.predictedEndTranslation) >= Metrics.backSwipeCloseDistance {
-                    close(releaseVelocity: releaseVelocity)
-                } else {
-                    open(releaseVelocity: releaseVelocity)
-                }
-            }
+    // 화면 어디서나 오른쪽으로 밀어 닫는다. 끄는 만큼 화면이 오른쪽으로 따라온다.
+    private var backSwipeGesture: FeedBackSwipeGesture {
+        FeedBackSwipeGesture(
+            canBegin: { !isClosing && !isTransitioning && screenWidth > 0 },
+            onChanged: { updateBackSwipe(to: $0) },
+            onEnded: { finishBackSwipe(translation: $0, velocity: $1) },
+            onCancelled: { cancelBackSwipe() }
+        )
+    }
+
+    private func updateBackSwipe(to translation: CGSize) {
+        guard !isClosing else { return }
+        if !isBackSwiping {
+            isBackSwiping = true
+            isTransitioning = true
+            backSwipeTracking = FeedBackSwipeTracking()
+        }
+        backSwipeTracking.update(to: translation)
+        progress = 1 - min(backSwipeTracking.distance / screenWidth, 1)
+    }
+
+    private func finishBackSwipe(translation: CGSize, velocity: CGSize) {
+        guard isBackSwiping else { return }
+        isBackSwiping = false
+        guard !isClosing else { return }
+        backSwipeTracking.update(to: translation)
+        // 오른쪽으로 밀수록 진행도는 줄어든다.
+        let releaseVelocity = -backSwipeTracking.horizontalVelocity(velocity) / screenWidth
+        let predictedTranslation = CGSize(
+            width: translation.width + velocity.width * Metrics.backSwipeProjectionTime,
+            height: translation.height + velocity.height * Metrics.backSwipeProjectionTime
+        )
+        if backSwipeTracking.projectedDistance(to: predictedTranslation) >= Metrics.backSwipeCloseDistance {
+            close(releaseVelocity: releaseVelocity)
+        } else {
+            open(releaseVelocity: releaseVelocity)
+        }
+    }
+
+    private func cancelBackSwipe() {
+        guard isBackSwiping else { return }
+        isBackSwiping = false
+        open()
     }
 
     // MARK: - 콘텐츠
@@ -330,7 +343,8 @@ private enum Metrics {
     // 화면이 다 들어왔을 때 아래 피드를 어둡게 하는 정도.
     static let dimOpacity: CGFloat = 0.1
     // 백 스와이프 값은 피드와 같다.
-    static let backSwipeMinimumDistance: CGFloat = 12
+    // 손을 뗀 속도로 이만큼 더 움직인다고 보고 닫을지 정한다.
+    static let backSwipeProjectionTime: CGFloat = 0.25
     static let backSwipeCloseDistance: CGFloat = 120
     static let emptyIconSize: CGFloat = 34
     static let emptyTopPadding: CGFloat = 96
