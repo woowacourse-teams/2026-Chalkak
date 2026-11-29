@@ -7,7 +7,7 @@ struct HomeHeroCard: View {
     var onOpenPhotoUpload: () -> Void
     var onRetry: () -> Void
     var onLogin: () -> Void = {}
-    // 사진 카드를 눌렀을 때. 게시물 ID를 아는 사진 카드만 눌린다. 어느 화면을 열지는 호출부가 정한다.
+    // 사진 카드를 눌렀을 때. 게시물 ID를 아는 승인된 사진 카드만 눌린다. 어느 화면을 열지는 호출부가 정한다.
     var onOpenPhoto: () -> Void = {}
     // 내 사진은 피드처럼 원본 비율(height / width)로 보여 준다. 비율을 알기 전과 다른 상태는 기본 비율을 쓴다.
     @State private var photoRatio: CGFloat?
@@ -88,10 +88,11 @@ struct HomeHeroCard: View {
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 
-    // 게시물 ID를 알면 홈 랭킹 사진처럼 눌림 효과 없이 눌리고, 피드가 이 카드에서 확대되어 열린다.
+    // 승인된 사진이고 게시물 ID를 알면 홈 랭킹 사진처럼 눌림 효과 없이 눌리고, 피드가 이 카드에서 확대되어 열린다.
+    // 검수 대기 사진은 피드에서 볼 수 없어(POST-007) 처리 중 카드처럼 눌러도 아무 일이 없다.
     @ViewBuilder
     private func photoContent(_ photo: HomeHeroPhoto) -> some View {
-        if let postID = photo.postID {
+        if !photo.isPending, let postID = photo.postID {
             Button(action: onOpenPhoto) {
                 photoHeroContent(photo)
                     .feedZoomSource(

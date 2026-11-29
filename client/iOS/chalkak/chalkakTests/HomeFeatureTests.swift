@@ -279,11 +279,11 @@ struct HomeViewModelTests {
         #expect(target.placeholder?.imageSource == thumbnail)
     }
 
-    @Test("검수 대기 사진 카드를 누르면 그 게시물을 내 게시물로 연다")
-    func pendingHeroOpensOwnFeed() async throws {
-        // Given 맨 위 카드가 검수 대기 사진(게시물 ID "post-2")
+    @Test("검수 대기 사진 카드는 눌러도 피드를 열지 않는다")
+    func pendingHeroOpensNothing() async {
+        // Given 맨 위 카드가 검수 대기 사진(게시물 ID "post-2", 달력 상태 PENDING)
         // When  맨 위 사진 카드를 누른다
-        // Then  피드 화면을 게시물 ID "post-2", 내 게시물로 연다
+        // Then  피드 화면을 열지 않는다(열 대상 없음)
         let today = Self.date(year: 2026, month: 9, day: 7)
         let record = Self.record(id: "post-2", date: today, status: .pending)
         let loader = HomeLoaderProbe(
@@ -293,6 +293,35 @@ struct HomeViewModelTests {
         )
         let viewModel = Self.viewModel(date: today, loader: loader.loader)
         await viewModel.resume()
+        guard case let .photo(photo) = viewModel.viewState.hero, photo.isPending, photo.postID == "post-2" else {
+            Issue.record("PENDING 기록이 게시물 ID를 가진 검수 대기 카드로 표시되지 않았습니다")
+            return
+        }
+
+        #expect(viewModel.heroFeedTarget() == nil)
+    }
+
+    @Test("검수 대기였던 사진이 승인된 뒤 다시 불러오면 카드를 눌러 피드를 연다")
+    func pendingHeroOpensOwnFeedAfterApproval() async throws {
+        // Given 맨 위 카드가 검수 대기 사진 "post-2"였다가, 다시 불러온 달력에서 "post-2"가 APPROVED
+        // When  맨 위 사진 카드를 누른다
+        // Then  피드 화면을 게시물 ID "post-2", 내 게시물로 연다
+        let today = Self.date(year: 2026, month: 9, day: 7)
+        let month = RecordMonth.current(now: today)
+        let loader = HomeLoaderProbe(
+            todayResult: .success(Self.displayContent(date: today)),
+            rankingResult: .success([]),
+            calendars: [month: RecordCalendar(month: month, posts: [Self.record(id: "post-2", date: today, status: .pending)])],
+            detailResult: .success(Self.feedContent(postID: "post-2", date: today))
+        )
+        let viewModel = Self.viewModel(date: today, loader: loader.loader)
+        await viewModel.resume()
+        guard case let .photo(pendingPhoto) = viewModel.viewState.hero, pendingPhoto.isPending else {
+            Issue.record("처음 불러온 카드가 검수 대기 사진으로 표시되지 않았습니다")
+            return
+        }
+        loader.calendars = [month: RecordCalendar(month: month, posts: [Self.record(id: "post-2", date: today, status: .approved)])]
+        await viewModel.refresh()
 
         let target = try #require(viewModel.heroFeedTarget())
 
@@ -938,7 +967,8 @@ private actor DisplayFirstPageRecorder {
 private final class HomeLoaderProbe {
     private var todayHandler: @Sendable (Date) async throws -> DisplayContent
     private var rankingResult: Result<[DisplayPhoto], Error>
-    private var calendars: [RecordMonth: RecordCalendar]
+    // 테스트 중간에 바꿔 "다시 불러오기" 결과를 바꿀 수 있다.
+    var calendars: [RecordMonth: RecordCalendar]
     private var detailResult: Result<FeedContent, Error>
     private var postStatusResult: Result<PhotoUploadTodayPostStatus, Error>
     private(set) var calendarRequests: [RecordMonth] = []
