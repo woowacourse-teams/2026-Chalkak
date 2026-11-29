@@ -154,6 +154,8 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.bottom, theme.spacing.xxl)
+                // AI 피드백 카드를 펼친 실기기에서 홈 전체가 좌우로 끌렸다(#1073). 세로 목록이라 가로 이동을 막는다.
+                .background { HorizontalScrollLock() }
                 .scrollTargetLayout()
             }
             .feedZoomViewport(.home)
