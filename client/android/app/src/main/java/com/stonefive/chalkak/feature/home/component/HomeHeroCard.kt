@@ -116,8 +116,8 @@ fun HomeHeroCard(
                 badgeText = "처리 중",
                 description = "오늘 제출한 사진, 처리 중",
                 onImageAspectRatioAvailable = { photoAspectRatio = it },
-                // 처리 중인 게시물은 작성자도 상세를 열 수 없어 게시물 ID 없이 누를 수 없게 둔다.
-                onClick = {},
+                // 처리 중인 게시물은 작성자도 상세를 열 수 없어 누를 수 없게 둔다.
+                onClick = null,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -139,7 +139,8 @@ fun HomeHeroCard(
                 badgeText = if (hero.isPending) "검수 대기" else null,
                 description = if (hero.isPending) "오늘 제출한 사진, 검수 대기" else "오늘 제출한 사진",
                 onImageAspectRatioAvailable = { photoAspectRatio = it },
-                onClick = onOpenPhoto,
+                // 검수 대기 사진은 피드로 열지 않아(#1070) 누를 수 없게 둔다. 토스트·팝업도 띄우지 않는다.
+                onClick = onOpenPhoto.takeUnless { hero.isPending },
                 modifier = Modifier.fillMaxSize(),
                 postId = hero.postId,
             )
@@ -153,7 +154,7 @@ private fun PhotoHeroContent(
     badgeText: String?,
     description: String,
     onImageAspectRatioAvailable: (Float) -> Unit,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     postId: String? = null,
     thumbnailModel: Any? = null,
@@ -161,7 +162,7 @@ private fun PhotoHeroContent(
     thumbnailSignatureModel: Any? = null,
 ) {
     // 누르면 홈의 랭킹 사진처럼 눌림 효과 없이 이 사진에서 피드 사진으로 이어지는 전환으로 연다.
-    // 게시물 ID를 모르면 열 피드가 없어 누를 수 없게 둔다.
+    // 게시물 ID를 모르거나 onClick이 null(처리 중·검수 대기)이면 열 피드가 없어 누를 수 없게 둔다.
     val photoSource = rememberSharedPhotoSource(
         key = PhotoTransitionKey(postId.orEmpty(), HOME_HERO_TRANSITION_SOURCE_ID),
         imageModel = imageModel,
@@ -169,7 +170,7 @@ private fun PhotoHeroContent(
         contentScale = ContentScale.Crop,
         sourceShape = ChalkakTheme.shapes.photoCard,
     )
-    val clickModifier = if (postId == null) {
+    val clickModifier = if (postId == null || onClick == null) {
         Modifier
     } else {
         Modifier.clickable(
