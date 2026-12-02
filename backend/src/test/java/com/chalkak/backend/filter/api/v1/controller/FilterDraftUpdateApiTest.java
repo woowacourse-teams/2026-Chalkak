@@ -404,6 +404,37 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("다른 작가의 공개 필터 수정은 초안 상태와 파일을 확인하기 전에 거절한다")
+    void updateDraft_otherArtistsPublicFilter_returnsForbiddenBeforeStorageCheck()
+            throws Exception {
+        // Given
+        UUID filterId = createFilter(createArtist(), "PUBLIC");
+        UUID otherArtistId = createArtist();
+        UUID uploadId = createUpload(otherArtistId, "ISSUED");
+
+        // When & Then
+        updateDraft(
+                otherArtistId,
+                filterId,
+                UPDATE_NAME
+        ).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
+        updateDraft(
+                otherArtistId,
+                filterId,
+                CLEAR_PHOTOS
+        ).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
+        updateDraft(
+                otherArtistId,
+                filterId,
+                photos(uploadId)
+        ).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
+        verify(postImageStorage, never()).existsUploadedImage(uploadId);
+    }
+
+    @Test
     @DisplayName("다른 작가, 권한이 회수된 작성자, 정지된 작성자의 수정은 거절한다")
     void updateDraft_withoutArtistPermission_returnsForbidden() throws Exception {
         UUID artistId = createArtist();

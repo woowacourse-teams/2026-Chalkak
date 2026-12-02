@@ -2,6 +2,7 @@ package com.chalkak.backend.filter.domain;
 
 import com.chalkak.backend.exception.BusinessException;
 import com.chalkak.backend.exception.ErrorCode;
+import com.chalkak.backend.exception.ForbiddenException;
 import com.chalkak.backend.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -70,11 +71,12 @@ public class Filter {
     }
 
     public void validateDraftUpdate(
+            UUID userId,
             String name,
             String description,
             List<UUID> uploadIds
     ) {
-        validateDraft(DRAFT_UPDATE_ERROR);
+        validateOwnedDraft(userId, DRAFT_UPDATE_ERROR);
         if (name != null) {
             normalizeName(name);
         }
@@ -85,11 +87,12 @@ public class Filter {
     }
 
     public void updateDraft(
+            UUID userId,
             String name,
             String description,
             Instant now
     ) {
-        validateDraft(DRAFT_UPDATE_ERROR);
+        validateOwnedDraft(userId, DRAFT_UPDATE_ERROR);
         if (name != null) {
             this.name = normalizeName(name);
         }
@@ -99,15 +102,19 @@ public class Filter {
         updatedAt = now;
     }
 
-    public FilterPhotos replacePhotos(List<UUID> uploadIds, Instant now) {
-        validateDraft(DRAFT_UPDATE_ERROR);
+    public FilterPhotos replacePhotos(
+            UUID userId,
+            List<UUID> uploadIds,
+            Instant now
+    ) {
+        validateOwnedDraft(userId, DRAFT_UPDATE_ERROR);
         FilterPhotos photos = new FilterPhotos(uploadIds);
         updatedAt = now;
         return photos;
     }
 
-    public void deleteDraft(Instant now) {
-        validateDraft("초안 상태의 필터만 삭제할 수 있습니다.");
+    public void deleteDraft(UUID userId, Instant now) {
+        validateOwnedDraft(userId, "초안 상태의 필터만 삭제할 수 있습니다.");
         if (deletedAt == null) {
             deletedAt = now;
             updatedAt = now;
@@ -118,9 +125,16 @@ public class Filter {
         return artist.getId().equals(userId);
     }
 
-    private void validateDraft(String message) {
+    public void validateOwner(UUID userId) {
+        if (!isOwnedBy(userId)) {
+            throw new ForbiddenException(ErrorCode.FORBIDDEN, "본인의 필터가 아닙니다.");
+        }
+    }
+
+    private void validateOwnedDraft(UUID userId, String notDraftMessage) {
+        validateOwner(userId);
         if (status != FilterStatus.DRAFT) {
-            throw new BusinessException(ErrorCode.BUSINESS_ERROR, message);
+            throw new BusinessException(ErrorCode.BUSINESS_ERROR, notDraftMessage);
         }
     }
 

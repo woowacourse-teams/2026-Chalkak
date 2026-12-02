@@ -147,6 +147,20 @@ class FilterDraftDeleteApiTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("다른 작가의 공개 필터 삭제는 초안 상태를 확인하기 전에 거절한다")
+    void deleteDraft_otherArtistsPublicFilter_returnsForbidden() throws Exception {
+        // Given
+        UUID filterId = createFilter(createArtist(), "PUBLIC");
+        UUID otherArtistId = createArtist();
+
+        // When & Then
+        deleteDraft(otherArtistId, filterId)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
+        assertThat(findDeletedAt(filterId)).isNull();
+    }
+
+    @Test
     @DisplayName("없는 필터는 404, 잘못된 필터 ID는 400을 반환한다")
     void deleteDraft_missingOrInvalidId_returnsExpectedStatus() throws Exception {
         // Given

@@ -105,17 +105,25 @@ public class FilterService {
         getActiveArtist(userId, UPDATE_REQUIRES_ARTIST);
         Filter filter = filterRepository.findActiveByIdForUpdate(filterId)
                 .orElseThrow(this::filterNotFound);
-        validateFilterOwner(filter, userId);
+        if (name == null && description == null && uploadIds == null) {
+            filter.validateOwner(userId);
+            return;
+        }
         Instant now = Instant.now();
         if (name != null || description != null) {
             filter.updateDraft(
+                    userId,
                     name,
                     description,
                     now
             );
         }
         if (uploadIds != null) {
-            List<UUID> replacementUploadIds = filter.replacePhotos(uploadIds, now).uploadIds();
+            List<UUID> replacementUploadIds = filter.replacePhotos(
+                    userId,
+                    uploadIds,
+                    now
+            ).uploadIds();
             claimNewPhotos(
                     filterId,
                     userId,
@@ -131,8 +139,7 @@ public class FilterService {
         getActiveArtist(userId, "작가만 필터 초안을 삭제할 수 있습니다.");
         Filter filter = filterRepository.findByIdForUpdate(filterId)
                 .orElseThrow(this::filterNotFound);
-        validateFilterOwner(filter, userId);
-        filter.deleteDraft(Instant.now());
+        filter.deleteDraft(userId, Instant.now());
     }
 
     @Transactional(readOnly = true)
@@ -174,12 +181,6 @@ public class FilterService {
 
     private NotFoundException filterNotFound() {
         return new NotFoundException(ErrorCode.BUSINESS_ERROR, "필터를 찾을 수 없습니다.");
-    }
-
-    private void validateFilterOwner(Filter filter, UUID userId) {
-        if (!filter.isOwnedBy(userId)) {
-            throw new ForbiddenException(ErrorCode.FORBIDDEN, "본인의 필터가 아닙니다.");
-        }
     }
 
     private User getActiveArtist(UUID userId, String notArtistMessage) {
@@ -233,8 +234,8 @@ public class FilterService {
         requireArtist(userRepository.findActiveById(userId), UPDATE_REQUIRES_ARTIST);
         Filter filter = filterRepository.findActiveById(filterId)
                 .orElseThrow(this::filterNotFound);
-        validateFilterOwner(filter, userId);
         filter.validateDraftUpdate(
+                userId,
                 name,
                 description,
                 uploadIds
