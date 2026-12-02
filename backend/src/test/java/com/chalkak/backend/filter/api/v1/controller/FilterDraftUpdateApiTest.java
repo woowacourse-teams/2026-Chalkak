@@ -43,6 +43,9 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     private static final String UPDATE_NAME = """
             {"name":"수정한 이름"}
             """;
+    private static final String CLEAR_PHOTOS = """
+            {"uploadIds":[]}
+            """;
 
     @Autowired
     private MockMvc mockMvc;
@@ -87,7 +90,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
                 artistId,
                 filterId,
                 """
-                        {"name":"  수정한 이름  ","description":null}
+                        {"name":"  수정한 이름  ","description":null,"uploadIds":null}
                         """
         ).andExpect(status().isNoContent());
         getDraft(artistId, filterId)
@@ -104,7 +107,50 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         ).andExpect(status().isNoContent());
         getDraft(artistId, filterId)
                 .andExpect(jsonPath("$.name").value("수정한 이름"))
-                .andExpect(jsonPath("$.description").doesNotExist());
+                .andExpect(jsonPath("$.description").doesNotExist())
+                .andExpect(jsonPath("$.photos[0].uploadId").value(uploadId.toString()));
+    }
+
+    @Test
+    @DisplayName("빈 배열로 소개 사진 연결을 모두 해제해도 이미 사용한 업로드 기록은 남는다")
+    void updateDraft_emptyUploadIds_clearsPhotosAndPreservesClaims() throws Exception {
+        // Given
+        UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, "DRAFT");
+        UUID firstPhoto = createUpload(artistId, "READY");
+        UUID secondPhoto = createUpload(artistId, "READY");
+        updateDraft(
+                artistId,
+                filterId,
+                photos(firstPhoto, secondPhoto)
+        ).andExpect(status().isNoContent());
+        Timestamp firstClaimedAt = getClaimedAt(firstPhoto);
+        Timestamp secondClaimedAt = getClaimedAt(secondPhoto);
+        assertThat(getPhotoIds(filterId)).containsExactly(firstPhoto, secondPhoto);
+
+        // When
+        updateDraft(
+                artistId,
+                filterId,
+                CLEAR_PHOTOS
+        ).andExpect(status().isNoContent());
+
+        // Then
+        getDraft(artistId, filterId)
+                .andExpect(jsonPath("$.name").value("기존 이름"))
+                .andExpect(jsonPath("$.description").value("기존 설명"))
+                .andExpect(jsonPath("$.photos").isEmpty());
+        assertThat(getPhotoIds(filterId)).isEmpty();
+        assertThat(getClaimedAt(firstPhoto)).isNotNull().isEqualTo(firstClaimedAt);
+        assertThat(getClaimedAt(secondPhoto)).isNotNull().isEqualTo(secondClaimedAt);
+
+        updateDraft(
+                artistId,
+                filterId,
+                photos(firstPhoto)
+        ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("이미 사용된 사진입니다."));
+        assertThat(getPhotoIds(filterId)).isEmpty();
     }
 
     @Test
@@ -347,6 +393,12 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
                 filterId,
                 photos(uploadId)
         ).andExpect(status().isBadRequest());
+        updateDraft(
+                artistId,
+                filterId,
+                CLEAR_PHOTOS
+        ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("초안 상태의 필터만 수정할 수 있습니다."));
         assertThat(getPhotoIds(filterId)).isEmpty();
         assertThat(getClaimedAt(uploadId)).isNull();
     }
@@ -359,7 +411,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         updateDraft(
                 createArtist(),
                 filterId,
-                UPDATE_NAME
+                CLEAR_PHOTOS
         ).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
 
@@ -411,7 +463,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"uploadIds\":[]}", "{\"uploadIds\":[null]}",
+    @ValueSource(strings = {"{}", "{\"uploadIds\":null}", "{\"uploadIds\":[null]}",
             "{\"uploadIds\":[\"1-1-1-1-1\"]}"})
     @DisplayName("수정할 값이 없거나 업로드 목록 형식이 잘못되면 거절한다")
     void updateDraft_invalidBody_returnsBadRequest(String body) throws Exception {
@@ -472,13 +524,17 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     @DisplayName("OpenAPI에 필터 수정의 토큰 인증, 요청과 204 응답 계약이 노출된다")
     void updateDraft_openApi_exposesContract() throws Exception {
         String operation = "$.paths['" + PATH + "'].patch";
+        String photosProperty = "$.components.schemas.FilterDraftUpdateRequest.properties.uploadIds";
         mockMvc.perform(get("/v3/api-docs/user-api"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(operation + ".security[0].accessToken").exists())
                 .andExpect(jsonPath(
                         operation + ".requestBody.content['application/json'].schema['$ref']")
                         .value("#/components/schemas/FilterDraftUpdateRequest"))
-                .andExpect(jsonPath(operation + ".responses['204']").exists());
+                .andExpect(jsonPath(operation + ".responses['204']").exists())
+                .andExpect(jsonPath(photosProperty + ".maxItems").value(5))
+                .andExpect(jsonPath(photosProperty + ".description")
+                        .value("소개 사진 업로드 ID 목록. 빈 배열은 연결을 모두 해제하고, 생략 또는 null이면 유지합니다."));
     }
 
     private int updateAfterBarrier(

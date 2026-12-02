@@ -15,11 +15,12 @@ public record FilterDraftUpdateRequest(
         String name,
         @Schema(description = "필터 설명. 최대 500자이며 공백만 보내면 지웁니다. 생략 또는 null이면 유지합니다.", nullable = true)
         String description,
-        @Schema(description = "소개 사진 업로드 ID 목록. 요청 순서대로 교체하며 생략 또는 null이면 유지합니다.", nullable = true)
+        @Schema(
+                description = "소개 사진 업로드 ID 목록. 빈 배열은 연결을 모두 해제하고, 생략 또는 null이면 유지합니다.",
+                nullable = true)
         @Size(
-                min = FilterPhotos.MIN_COUNT,
                 max = FilterPhotos.MAX_COUNT,
-                message = "소개 사진은 1~5장까지 연결할 수 있습니다.")
+                message = "소개 사진은 5장까지 연결할 수 있습니다.")
         List<@NotBlank(message = "사진 업로드 ID는 비워 둘 수 없습니다.") String> uploadIds
 ) {
 

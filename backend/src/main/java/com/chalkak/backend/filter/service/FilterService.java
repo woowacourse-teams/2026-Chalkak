@@ -201,7 +201,7 @@ public class FilterService {
             String description,
             List<UUID> uploadIds
     ) {
-        if (uploadIds == null) {
+        if (uploadIds == null || uploadIds.isEmpty()) {
             return Set.of();
         }
 
@@ -248,6 +248,9 @@ public class FilterService {
             List<UUID> uploadIds,
             Set<UUID> stagedUploadIds
     ) {
+        if (uploadIds.isEmpty()) {
+            return;
+        }
         Set<UUID> currentUploadIds = filterRepository.findPhotoUploads(filterId).stream()
                 .map(PostImageUpload::getId)
                 .collect(Collectors.toSet());
