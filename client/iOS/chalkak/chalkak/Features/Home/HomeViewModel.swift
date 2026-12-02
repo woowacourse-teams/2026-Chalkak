@@ -23,12 +23,6 @@ final class HomeViewModel {
     private var aiReviewGeneration = 0
     private var aiReviewRevision = 0
     private var aiReviewDeadline: Date?
-    private let loadIssueExperiment: @MainActor () async -> HomeIssueExperiment
-    private let onIssueExperimentExposed: @MainActor (Bool) -> Void
-    private var issueExperiment: HomeIssueExperiment?
-    private var isResolvingIssueExperiment = false
-    private var isPresented = false
-    private var hasReportedIssueExposure = false
 
     var hasAIReviewRepository: Bool { aiReviewRepository != nil }
 
@@ -103,15 +97,9 @@ final class HomeViewModel {
         isAuthenticated: @escaping @MainActor () -> Bool = { KeychainSessionStore.hasAuthenticatedSession() },
         aiReviewRepository: (any AIReviewRepository)? = nil,
         aiReviewNow: @escaping @MainActor () -> Date = { Date() },
-        aiReviewSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        loadIssueExperiment: @escaping @MainActor () async -> HomeIssueExperiment = { HomeIssueExperiment() },
-        onIssueExperimentExposed: @escaping @MainActor (Bool) -> Void = { _ in }
+        aiReviewSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        var state = initialState ?? HomeViewState(date: dateProvider())
-        if initialState == nil {
-            state.isIssueLayoutResolved = false
-        }
-        viewState = state
+        viewState = initialState ?? HomeViewState(date: dateProvider())
         self.loader = loader
         self.uploadedPhotoStore = uploadedPhotoStore
         self.dateProvider = dateProvider
@@ -119,8 +107,6 @@ final class HomeViewModel {
         self.aiReviewRepository = aiReviewRepository
         self.aiReviewNow = aiReviewNow
         self.aiReviewSleep = aiReviewSleep
-        self.loadIssueExperiment = loadIssueExperiment
-        self.onIssueExperimentExposed = onIssueExperimentExposed
     }
 
     /// 맨 위 사진 카드를 눌렀을 때 열 피드. 카드는 오늘 내가 올린 게시물이라 승인·검수 대기 모두 내 게시물로 연다.
@@ -140,31 +126,7 @@ final class HomeViewModel {
     }
 
     func resume() async {
-        await resolveIssueExperiment()
         await load(showRefreshIndicator: false)
-    }
-
-    /// 홈 ViewModel은 화면이 보이기 전에 미리 불러오므로 실제로 홈을 본 뒤에만 노출로 센다.
-    func markPresented() {
-        isPresented = true
-        reportIssueExposureIfNeeded()
-    }
-
-    private func resolveIssueExperiment() async {
-        guard issueExperiment == nil, !isResolvingIssueExperiment else { return }
-        isResolvingIssueExperiment = true
-        let experiment = await loadIssueExperiment()
-        issueExperiment = experiment
-        isResolvingIssueExperiment = false
-        viewState.isIssueOnTop = experiment.isIssueOnTop
-        viewState.isIssueLayoutResolved = true
-        reportIssueExposureIfNeeded()
-    }
-
-    private func reportIssueExposureIfNeeded() {
-        guard let issueExperiment, isPresented, !hasReportedIssueExposure, issueExperiment.isAssigned else { return }
-        hasReportedIssueExposure = true
-        onIssueExperimentExposed(issueExperiment.isIssueOnTop)
     }
 
     func refresh() async {
@@ -351,10 +313,7 @@ final class HomeViewModel {
         let request = generation
         if date != viewState.date || authenticated != viewState.isAuthenticated {
             cancelAIReview()
-            let previous = viewState
             viewState = HomeViewState(date: date)
-            viewState.isIssueOnTop = previous.isIssueOnTop
-            viewState.isIssueLayoutResolved = previous.isIssueLayoutResolved
         }
         viewState.isAuthenticated = authenticated
         viewState.isRefreshing = showRefreshIndicator

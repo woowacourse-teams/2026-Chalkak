@@ -86,7 +86,7 @@ struct HomeScreen: View {
                         .padding(.top, theme.spacing.lg)
                     }
 
-                    if viewModel.viewState.isIssueOnTop && viewModel.viewState.showsIssue {
+                    if viewModel.viewState.showsIssue {
                         issueCarousel
                     }
 
@@ -110,7 +110,7 @@ struct HomeScreen: View {
                             }
                         )
                         .padding(.horizontal, theme.spacing.screenHorizontal)
-                        .padding(.top, showsFeedback && !viewModel.viewState.isIssueOnTop ? theme.spacing.xl : theme.spacing.xxl)
+                        .padding(.top, theme.spacing.xxl)
                     }
 
                     HomeRankingRow(
@@ -146,12 +146,6 @@ struct HomeScreen: View {
                     )
                     .padding(.horizontal, theme.spacing.screenHorizontal)
                     .padding(.top, theme.spacing.xxl)
-
-                    if !viewModel.viewState.isIssueOnTop {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            issueList
-                        }
-                    }
                 }
                 .padding(.bottom, theme.spacing.xxl)
                 // AI 피드백 카드를 펼친 실기기에서 홈 전체가 좌우로 끌렸다(#1073). 세로 목록이라 가로 이동을 막는다.
@@ -232,9 +226,6 @@ struct HomeScreen: View {
             ?? viewModel.viewState.date
     }
 
-    /// 피드백 카드(안내 카드 포함)가 보이는지. 아래 주간 기록과의 간격도 이 값으로 맞춘다.
-    private var showsFeedback: Bool { viewModel.feedbackPhase != nil }
-
     /// AI 리뷰를 조회할 게시물. 승인된 오늘 사진일 때만 값이 있어서, 승인 전에는 AI 리뷰 API를 부르지 않는다.
     private var feedbackPostID: String? { viewModel.feedbackPostID }
 
@@ -297,50 +288,6 @@ struct HomeScreen: View {
                 onBannerVisibilityChange: updateBannerVisibility,
                 onSwipe: { onInteraction(.issueSwipe(position: $0 + 1)) }
             )
-        }
-    }
-
-    @ViewBuilder
-    private var issueList: some View {
-        if viewModel.viewState.showsIssue {
-            issueHeader
-
-            ForEach(viewModel.viewState.banners) { banner in
-                HomeIssueSection(banner: banner, onIssueClick: { _ in openIssue(banner) }, showHeader: false)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, theme.spacing.screenHorizontal)
-                    .padding(.bottom, theme.spacing.xxl)
-                    .onScrollVisibilityChange(threshold: 0.01) { isVisible in
-                        updateBannerVisibility(banner.id, isVisible: isVisible)
-                    }
-            }
-
-            if viewModel.viewState.banners.isEmpty {
-                HomeIssueSection(banner: nil, onIssueClick: onIssueClick, showHeader: false)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, theme.spacing.screenHorizontal)
-            }
-        }
-
-        if viewModel.viewState.isLoadingMoreBanners {
-            ProgressView()
-                .tint(theme.colors.actionPrimary)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("ISSUE 더 불러오는 중")
-                .accessibilityIdentifier("home.issue.loadingMore")
-        } else if viewModel.viewState.bannerLoadMoreError {
-            Button {
-                Task { await viewModel.loadMoreBanners() }
-            } label: {
-                Text("ISSUE를 불러오지 못했어요. 다시 시도")
-                    .font(theme.typography.subheadline)
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, theme.spacing.screenHorizontal)
-            .accessibilityIdentifier("home.issue.retry")
         }
     }
 
@@ -427,7 +374,6 @@ private enum Metrics {
     static let topBarOpacity = 0.96
     static let feedbackSheetHeight: CGFloat = 320
     static let bannerEndThreshold = 3
-    static let minimumTouchHeight: CGFloat = 44
 }
 
 extension Date {

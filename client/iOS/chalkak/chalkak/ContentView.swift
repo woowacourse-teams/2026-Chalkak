@@ -643,7 +643,6 @@ struct ContentView: View {
                     && selectedIssueURL == nil && !isNotificationInboxPresented && !isFeedbackPresented
             )
             .task(id: ObjectIdentifier(homeViewModel)) {
-                homeViewModel.markPresented()
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-test-home-hero-state") || ProcessInfo.processInfo.arguments.contains("-test-home-banner-state") { return }
 #endif
@@ -1165,7 +1164,6 @@ struct ContentView: View {
             var state = HomePreviewData.contentState
             var loader = HomePreviewData.loader
             let arguments = ProcessInfo.processInfo.arguments
-            state.isIssueOnTop = arguments.contains("-test-home-issue-top")
             if let index = arguments.firstIndex(of: "-test-home-banner-state"), arguments.indices.contains(index + 1) {
                 state.banners = []
                 switch arguments[index + 1] {
@@ -1217,9 +1215,7 @@ struct ContentView: View {
             uploadedPhotoStore: .shared,
             aiReviewRepository: APIAIReviewRepository(
                 client: AIReviewAPIClient(baseURL: resolvedAPIBaseURL)
-            ),
-            loadIssueExperiment: { await AppRemoteConfig.shared.homeIssueExperiment() },
-            onIssueExperimentExposed: { FirebaseAnalyticsTracker().trackHomeIssueLayoutExposed(isIssueOnTop: $0) }
+            )
         )
     }
 
