@@ -69,6 +69,21 @@ public class Filter {
         return filter;
     }
 
+    public void validateDraftUpdate(
+            String name,
+            String description,
+            List<UUID> uploadIds
+    ) {
+        validateDraft(DRAFT_UPDATE_ERROR);
+        if (name != null) {
+            normalizeName(name);
+        }
+        if (description != null) {
+            normalizeDescription(description);
+        }
+        new FilterPhotos(uploadIds);
+    }
+
     public void updateDraft(
             String name,
             String description,
@@ -76,18 +91,10 @@ public class Filter {
     ) {
         validateDraft(DRAFT_UPDATE_ERROR);
         if (name != null) {
-            this.name = normalizeText(
-                    name,
-                    MAX_NAME_LENGTH,
-                    "필터 이름"
-            );
+            this.name = normalizeName(name);
         }
         if (description != null) {
-            this.description = normalizeText(
-                    description,
-                    MAX_DESCRIPTION_LENGTH,
-                    "필터 설명"
-            );
+            this.description = normalizeDescription(description);
         }
         updatedAt = now;
     }
@@ -115,6 +122,22 @@ public class Filter {
         if (status != FilterStatus.DRAFT) {
             throw new BusinessException(ErrorCode.BUSINESS_ERROR, message);
         }
+    }
+
+    private static String normalizeName(String name) {
+        return normalizeText(
+                name,
+                MAX_NAME_LENGTH,
+                "필터 이름"
+        );
+    }
+
+    private static String normalizeDescription(String description) {
+        return normalizeText(
+                description,
+                MAX_DESCRIPTION_LENGTH,
+                "필터 설명"
+        );
     }
 
     private static String normalizeText(

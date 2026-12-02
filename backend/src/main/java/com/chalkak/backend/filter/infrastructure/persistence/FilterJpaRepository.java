@@ -3,6 +3,7 @@ package com.chalkak.backend.filter.infrastructure.persistence;
 import com.chalkak.backend.filter.domain.Filter;
 import com.chalkak.backend.post.domain.PostImageUpload;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,8 @@ public interface FilterJpaRepository extends JpaRepository<Filter, UUID> {
     Optional<Filter> findVisibleById(@Param("filterId") UUID filterId,
             @Param("viewerId") UUID viewerId);
 
+    Optional<Filter> findByIdAndDeletedAtIsNull(UUID filterId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM Filter f WHERE f.id = :filterId AND f.deletedAt IS NULL")
     Optional<Filter> findActiveByIdForUpdate(@Param("filterId") UUID filterId);
@@ -45,6 +48,17 @@ public interface FilterJpaRepository extends JpaRepository<Filter, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM Filter f WHERE f.id = :filterId")
     Optional<Filter> findByIdForUpdate(@Param("filterId") UUID filterId);
+
+    @Query(value = """
+            SELECT u.id FROM post_image_uploads u
+            WHERE u.id IN (:uploadIds) AND u.user_id = :userId
+                AND u.status = 'ISSUED' AND u.claimed_at IS NULL AND u.expires_at > :now
+            """, nativeQuery = true)
+    List<UUID> findPendingPhotoUploadIds(
+            @Param("userId") UUID userId,
+            @Param("uploadIds") List<UUID> uploadIds,
+            @Param("now") Instant now
+    );
 
     @Query(value = """
             SELECT u.* FROM filter_photos p

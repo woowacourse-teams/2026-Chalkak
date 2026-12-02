@@ -15,22 +15,46 @@ import com.chalkak.backend.user.domain.User;
 import com.chalkak.backend.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@RequiredArgsConstructor
 public class FilterService {
+
+    private static final String UPDATE_REQUIRES_ARTIST = "작가만 필터 초안을 수정할 수 있습니다.";
 
     private final UserRepository userRepository;
     private final FilterRepository filterRepository;
     private final PostImageUploadRepository postImageUploadRepository;
     private final PostImageStorage postImageStorage;
     private final ImageUrlProvider imageUrlProvider;
+    private final TransactionTemplate readTransaction;
+    private final TransactionTemplate writeTransaction;
+
+    public FilterService(
+            UserRepository userRepository,
+            FilterRepository filterRepository,
+            PostImageUploadRepository postImageUploadRepository,
+            PostImageStorage postImageStorage,
+            ImageUrlProvider imageUrlProvider,
+            PlatformTransactionManager transactionManager
+    ) {
+        this.userRepository = userRepository;
+        this.filterRepository = filterRepository;
+        this.postImageUploadRepository = postImageUploadRepository;
+        this.postImageStorage = postImageStorage;
+        this.imageUrlProvider = imageUrlProvider;
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+    }
 
     @Transactional
     public UUID createDraft(UUID userId) {
@@ -38,7 +62,7 @@ public class FilterService {
         return filterRepository.save(Filter.createDraft(artist, Instant.now())).getId();
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public void updateDraft(
             UUID filterId,
             UUID userId,
@@ -46,7 +70,32 @@ public class FilterService {
             String description,
             List<UUID> uploadIds
     ) {
-        getActiveArtist(userId, "작가만 필터 초안을 수정할 수 있습니다.");
+        Set<UUID> stagedUploadIds = findStagedUploadIds(
+                filterId,
+                userId,
+                name,
+                description,
+                uploadIds
+        );
+        writeTransaction.executeWithoutResult(transaction -> saveDraftChanges(
+                filterId,
+                userId,
+                name,
+                description,
+                uploadIds,
+                stagedUploadIds
+        ));
+    }
+
+    private void saveDraftChanges(
+            UUID filterId,
+            UUID userId,
+            String name,
+            String description,
+            List<UUID> uploadIds,
+            Set<UUID> stagedUploadIds
+    ) {
+        getActiveArtist(userId, UPDATE_REQUIRES_ARTIST);
         Filter filter = filterRepository.findActiveByIdForUpdate(filterId)
                 .orElseThrow(this::filterNotFound);
         validateFilterOwner(filter, userId);
@@ -63,7 +112,8 @@ public class FilterService {
             claimNewPhotos(
                     filterId,
                     userId,
-                    replacementUploadIds
+                    replacementUploadIds,
+                    stagedUploadIds
             );
             filterRepository.replacePhotoUploads(filterId, replacementUploadIds);
         }
@@ -122,7 +172,11 @@ public class FilterService {
     }
 
     private User getActiveArtist(UUID userId, String notArtistMessage) {
-        User artist = userRepository.findActiveByIdForShare(userId)
+        return requireArtist(userRepository.findActiveByIdForShare(userId), notArtistMessage);
+    }
+
+    private User requireArtist(Optional<User> user, String notArtistMessage) {
+        User artist = user
                 .orElseThrow(() -> new UnauthorizedException(
                         ErrorCode.UNAUTHORIZED,
                         "유효하지 않은 인증 정보입니다."));
@@ -133,10 +187,59 @@ public class FilterService {
         return artist;
     }
 
+    private Set<UUID> findStagedUploadIds(
+            UUID filterId,
+            UUID userId,
+            String name,
+            String description,
+            List<UUID> uploadIds
+    ) {
+        if (uploadIds == null) {
+            return Set.of();
+        }
+
+        // 스토리지 응답을 기다리는 동안 이미지 처리 콜백이 업로드 행을 잠글 수 있게 한다.
+        List<UUID> pendingUploadIds = readTransaction
+                .execute(transaction -> findPendingPhotoUploadIds(
+                        filterId,
+                        userId,
+                        name,
+                        description,
+                        uploadIds
+                ));
+        return pendingUploadIds.stream()
+                .filter(postImageStorage::existsUploadedImage)
+                .collect(Collectors.toSet());
+    }
+
+    private List<UUID> findPendingPhotoUploadIds(
+            UUID filterId,
+            UUID userId,
+            String name,
+            String description,
+            List<UUID> uploadIds
+    ) {
+        requireArtist(userRepository.findActiveById(userId), UPDATE_REQUIRES_ARTIST);
+        Filter filter = filterRepository.findActiveById(filterId)
+                .orElseThrow(this::filterNotFound);
+        validateFilterOwner(filter, userId);
+        filter.validateDraftUpdate(
+                name,
+                description,
+                uploadIds
+        );
+        return filterRepository.findPendingPhotoUploadIds(
+                userId,
+                uploadIds,
+                Instant.now()
+        );
+    }
+
     private void claimNewPhotos(
             UUID filterId,
             UUID userId,
-            List<UUID> uploadIds
+            List<UUID> uploadIds,
+            Set<UUID> stagedUploadIds
     ) {
         Set<UUID> currentUploadIds = filterRepository.findPhotoUploads(filterId).stream()
                 .map(PostImageUpload::getId)
@@ -150,10 +253,16 @@ public class FilterService {
         for (UUID uploadId : newUploadIds) {
             PostImageUpload upload = postImageUploadRepository.findByIdForUpdate(uploadId)
                     .filter(candidate -> candidate.isOwnedBy(userId))
-                    .orElseThrow(() -> new NotFoundException(ErrorCode.BUSINESS_ERROR,
-                            "업로드한 사진을 찾을 수 없습니다."));
+                    .orElseThrow(this::createUploadedPhotoNotFoundException);
             upload.claim(Instant.now());
+            if (!upload.isProcessed() && !stagedUploadIds.contains(uploadId)) {
+                throw createUploadedPhotoNotFoundException();
+            }
         }
+    }
+
+    private NotFoundException createUploadedPhotoNotFoundException() {
+        return new NotFoundException(ErrorCode.BUSINESS_ERROR, "업로드한 사진을 찾을 수 없습니다.");
     }
 
     private FilterDetailResult.Photo toPhoto(PostImageUpload upload) {

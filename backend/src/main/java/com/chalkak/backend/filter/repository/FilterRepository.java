@@ -2,6 +2,7 @@ package com.chalkak.backend.filter.repository;
 
 import com.chalkak.backend.filter.domain.Filter;
 import com.chalkak.backend.post.domain.PostImageUpload;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,9 +20,17 @@ public interface FilterRepository {
 
     Optional<Filter> findVisibleById(UUID filterId, UUID viewerId);
 
+    Optional<Filter> findActiveById(UUID filterId);
+
     Optional<Filter> findActiveByIdForUpdate(UUID filterId);
 
     Optional<Filter> findByIdForUpdate(UUID filterId);
+
+    List<UUID> findPendingPhotoUploadIds(
+            UUID userId,
+            List<UUID> uploadIds,
+            Instant now
+    );
 
     List<PostImageUpload> findPhotoUploads(UUID filterId);
 

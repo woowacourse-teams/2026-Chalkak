@@ -2,12 +2,16 @@ package com.chalkak.backend.filter.api.v1.controller;
 
 import static com.chalkak.backend.post.support.AuthorPostFixtures.createUser;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.chalkak.backend.auth.infrastructure.infra.token.access.JwtAccessTokenProvider;
+import com.chalkak.backend.post.repository.PostImageStorage;
 import com.chalkak.backend.support.DatabaseCleaner;
 import com.chalkak.backend.support.IntegrationTestSupport;
 import java.sql.Timestamp;
@@ -27,8 +31,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @AutoConfigureMockMvc
 class FilterDraftUpdateApiTest extends IntegrationTestSupport {
@@ -46,6 +52,9 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
 
     @Autowired
     private JwtAccessTokenProvider accessTokenProvider;
+
+    @MockitoBean
+    private PostImageStorage postImageStorage;
 
     private DatabaseCleaner databaseCleaner;
 
@@ -107,6 +116,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         UUID ready = createUpload(artistId, "READY");
         UUID processing = createUpload(artistId, "ISSUED");
         UUID replacement = createUpload(artistId, "READY");
+        given(postImageStorage.existsUploadedImage(processing)).willReturn(true);
         updateDraft(
                 artistId,
                 filterId,
@@ -133,6 +143,121 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         assertThat(getClaimedAt(ready)).isNotNull().isEqualTo(firstClaimedAt);
         assertThat(getClaimedAt(replacement)).isNotNull();
         assertThat(getClaimedAt(processing)).isNotNull();
+        verify(postImageStorage).existsUploadedImage(processing);
+        verify(postImageStorage, never()).existsUploadedImage(ready);
+    }
+
+    @Test
+    @DisplayName("실제 파일이 없는 업로드를 연결하면 기존 사진과 필터 정보를 보존한다")
+    void updateDraft_missingUploadedFile_preservesDraft() throws Exception {
+        // Given
+        UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, "DRAFT");
+        UUID current = createUpload(artistId, "READY");
+        UUID valid = createUpload(artistId, "READY");
+        UUID missing = createUpload(artistId, "ISSUED");
+        assertThat(valid.compareTo(missing)).isNegative();
+        updateDraft(
+                artistId,
+                filterId,
+                photos(current)
+        ).andExpect(status().isNoContent());
+
+        // When
+        updateDraft(
+                artistId,
+                filterId,
+                """
+                        {"name":"새 이름","uploadIds":["%s","%s"]}
+                        """.formatted(valid, missing)
+        ).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("업로드한 사진을 찾을 수 없습니다."));
+
+        // Then
+        getDraft(artistId, filterId).andExpect(jsonPath("$.name").value("기존 이름"));
+        assertThat(getPhotoIds(filterId)).containsExactly(current);
+        assertThat(getClaimedAt(valid)).isNull();
+        assertThat(getClaimedAt(missing)).isNull();
+    }
+
+    @Test
+    @DisplayName("파일 확인 중 사진이 처리 완료되면 임시 파일이 없어도 연결한다")
+    void updateDraft_readyDuringFileCheck_connectsProcessedPhoto() throws Exception {
+        // Given
+        UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, "DRAFT");
+        UUID uploadId = createUpload(artistId, "ISSUED");
+        given(postImageStorage.existsUploadedImage(uploadId)).willAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                executor.submit(() -> jdbcTemplate.update(
+                        """
+                                WITH locked_upload AS (
+                                    SELECT id FROM post_image_uploads WHERE id = ? FOR UPDATE NOWAIT
+                                )
+                                UPDATE post_image_uploads u SET status = 'READY', image_metadata = '{}'::jsonb
+                                FROM locked_upload WHERE u.id = locked_upload.id
+                                """,
+                        uploadId
+                )).get(5, TimeUnit.SECONDS);
+            }
+            return false;
+        });
+
+        // When & Then
+        updateDraft(
+                artistId,
+                filterId,
+                photos(uploadId)
+        ).andExpect(status().isNoContent());
+        getDraft(artistId, filterId).andExpect(jsonPath("$.photos[0].status").value("READY"));
+        assertThat(getClaimedAt(uploadId)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("파일 확인 중 작가 권한이 회수되면 사진을 연결하지 않는다")
+    void updateDraft_artistRoleRevokedDuringFileCheck_rejectsUpdate() throws Exception {
+        // Given
+        UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, "DRAFT");
+        UUID uploadId = createUpload(artistId, "ISSUED");
+        given(postImageStorage.existsUploadedImage(uploadId)).willAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE id = ?", artistId);
+            return true;
+        });
+
+        // When
+        updateDraft(
+                artistId,
+                filterId,
+                photos(uploadId)
+        ).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("작가만 필터 초안을 수정할 수 있습니다."));
+
+        // Then
+        assertThat(getPhotoIds(filterId)).isEmpty();
+        assertThat(getClaimedAt(uploadId)).isNull();
+    }
+
+    @Test
+    @DisplayName("사진과 함께 보낸 필터 이름이 너무 길면 파일을 확인하기 전에 거절한다")
+    void updateDraft_invalidNameWithPendingPhoto_rejectsBeforeFileCheck() throws Exception {
+        // Given
+        UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, "DRAFT");
+        UUID uploadId = createUpload(artistId, "ISSUED");
+
+        // When
+        updateDraft(
+                artistId,
+                filterId,
+                """
+                        {"name":"%s","uploadIds":["%s"]}
+                        """.formatted("가".repeat(31), uploadId)
+        ).andExpect(status().isBadRequest());
+
+        // Then
+        verify(postImageStorage, never()).existsUploadedImage(uploadId);
     }
 
     @Test
@@ -143,7 +268,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         UUID filterId = createFilter(artistId, "DRAFT");
         UUID current = createUpload(artistId, "READY");
         UUID valid = createUpload(artistId, "READY");
-        UUID other = createUpload(createUser(jdbcTemplate), "READY");
+        UUID other = createUpload(createUser(jdbcTemplate), "ISSUED");
         assertThat(valid.compareTo(other)).isNegative();
         updateDraft(
                 artistId,
@@ -164,6 +289,7 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         getDraft(artistId, filterId).andExpect(jsonPath("$.name").value("기존 이름"));
         assertThat(getPhotoIds(filterId)).containsExactly(current);
         assertThat(getClaimedAt(valid)).isNull();
+        verify(postImageStorage, never()).existsUploadedImage(other);
     }
 
     @Test
@@ -237,12 +363,14 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
         ).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("본인의 필터가 아닙니다."));
 
+        UUID uploadId = createUpload(artistId, "ISSUED");
         jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE id = ?", artistId);
         updateDraft(
                 artistId,
                 filterId,
-                UPDATE_NAME
+                photos(uploadId)
         ).andExpect(status().isForbidden());
+        verify(postImageStorage, never()).existsUploadedImage(uploadId);
 
         jdbcTemplate.update("UPDATE users SET role = 'ARTIST', status = 'BANNED' WHERE id = ?",
                 artistId);

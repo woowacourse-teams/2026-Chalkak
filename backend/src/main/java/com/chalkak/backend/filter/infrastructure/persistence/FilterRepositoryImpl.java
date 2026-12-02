@@ -4,6 +4,7 @@ import com.chalkak.backend.filter.domain.Filter;
 import com.chalkak.backend.filter.repository.FilterRepository;
 import com.chalkak.backend.filter.repository.FilterSlice;
 import com.chalkak.backend.post.domain.PostImageUpload;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +45,11 @@ public class FilterRepositoryImpl implements FilterRepository {
     }
 
     @Override
+    public Optional<Filter> findActiveById(UUID filterId) {
+        return filterJpaRepository.findByIdAndDeletedAtIsNull(filterId);
+    }
+
+    @Override
     public Optional<Filter> findActiveByIdForUpdate(UUID filterId) {
         return filterJpaRepository.findActiveByIdForUpdate(filterId);
     }
@@ -51,6 +57,19 @@ public class FilterRepositoryImpl implements FilterRepository {
     @Override
     public Optional<Filter> findByIdForUpdate(UUID filterId) {
         return filterJpaRepository.findByIdForUpdate(filterId);
+    }
+
+    @Override
+    public List<UUID> findPendingPhotoUploadIds(
+            UUID userId,
+            List<UUID> uploadIds,
+            Instant now
+    ) {
+        return filterJpaRepository.findPendingPhotoUploadIds(
+                userId,
+                uploadIds,
+                now
+        );
     }
 
     @Override
