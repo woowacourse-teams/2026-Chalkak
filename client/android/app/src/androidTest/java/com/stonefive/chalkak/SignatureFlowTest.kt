@@ -178,7 +178,5 @@ private object NoOpAnalyticsTracker : AnalyticsTracker {
 
     override fun trackBottomNavigationSelection(destination: String) = Unit
 
-    override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
-
     override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
 }

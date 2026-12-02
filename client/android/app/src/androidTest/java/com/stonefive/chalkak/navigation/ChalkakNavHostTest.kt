@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -246,8 +247,6 @@ class ChalkakNavHostTest {
 
             override fun trackBottomNavigationSelection(destination: String) = Unit
 
-            override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
-
             override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
         }
         composeRule.setContent {
@@ -303,8 +302,6 @@ class ChalkakNavHostTest {
             }
 
             override fun trackBottomNavigationSelection(destination: String) = Unit
-
-            override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
 
             override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
         }
@@ -445,7 +442,7 @@ class ChalkakNavHostTest {
             .fetchSemanticsNode()
             .config[SemanticsActions.OnClick]
             .action!!
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("오늘 인기있는 사진 더보기"))
         val displayClick = composeRule
             .onNodeWithContentDescription("오늘 인기있는 사진 더보기")
             .fetchSemanticsNode()
@@ -614,7 +611,7 @@ class ChalkakNavHostTest {
         composeRule.waitForIdle()
         val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
 
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("오늘 인기있는 사진 더보기"))
         composeRule.onNodeWithContentDescription("오늘 인기있는 사진 더보기").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             navController.currentDestination?.hasRoute<Display>() == true
@@ -629,7 +626,7 @@ class ChalkakNavHostTest {
             navController.currentDestination?.hasRoute<Home>() == true
         }
 
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("어제 랭킹 더보기"))
         composeRule.onNodeWithContentDescription("어제 랭킹 더보기").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             navController.currentDestination?.hasRoute<Display>() == true
@@ -1101,8 +1098,6 @@ private object NoOpAnalyticsTracker : AnalyticsTracker {
     ) = Unit
 
     override fun trackBottomNavigationSelection(destination: String) = Unit
-
-    override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
 
     override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
 }

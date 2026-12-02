@@ -24,8 +24,6 @@ data class HomeUiState(
     val bannerHasNext: Boolean = false,
     val isLoadingMoreBanners: Boolean = false,
     val bannerLoadMoreError: Boolean = false,
-    val isIssueOnTop: Boolean = false,
-    val isIssueLayoutResolved: Boolean = true,
     val isRefreshing: Boolean = false,
     val isAuthenticated: Boolean = false,
     val feedbackPhase: HomeFeedbackPhase = HomeFeedbackPhase.Hidden,
@@ -51,9 +49,8 @@ val HomeUiState.showsUploadEntry: Boolean
 val HomeUiState.showsWeeklyRecord: Boolean
     get() = hero != HomeHeroState.LoginRequired
 
-// 배치가 정해지기 전에는 ISSUE를 숨겨 아래에서 위로 튀지 않게 한다.
 val HomeUiState.showsIssue: Boolean
-    get() = isIssueLayoutResolved && (banners.isNotEmpty() || bannerStatus == HomeSectionStatus.Loading)
+    get() = banners.isNotEmpty() || bannerStatus == HomeSectionStatus.Loading
 
 // 추가 로딩 중이거나 실패하면 캐러셀 끝에 로딩·재시도 카드가 한 장 붙는다.
 val HomeUiState.issueCarouselPageCount: Int
