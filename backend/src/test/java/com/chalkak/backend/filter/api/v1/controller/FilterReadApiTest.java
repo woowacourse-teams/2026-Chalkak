@@ -106,13 +106,18 @@ class FilterReadApiTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("필터가 없는 일반 회원은 자신의 빈 목록을 조회할 수 있다")
-    void getAuthorFilters_noOwnedFilters_returnsEmptyList() throws Exception {
+    @DisplayName("필터가 없는 일반 회원의 목록은 본인과 다른 회원에게 비어 있다")
+    void getAuthorFilters_noFilters_returnsEmptyList() throws Exception {
         // Given
+        UUID owner = createUser(jdbcTemplate);
         UUID viewer = createUser(jdbcTemplate);
 
         // When & Then
-        performAs(viewer, get(LIST_PATH, viewer))
+        performAs(owner, get(LIST_PATH, owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.filters", hasSize(0)))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        performAs(viewer, get(LIST_PATH, owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.filters", hasSize(0)))
                 .andExpect(jsonPath("$.hasNext").value(false));
@@ -234,8 +239,8 @@ class FilterReadApiTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("탈퇴한 회원의 공개 필터는 다른 회원의 목록과 상세에 표시되지 않는다")
-    void getPublicFilters_withdrawnAuthor_hidesListAndDetail() throws Exception {
+    @DisplayName("탈퇴한 회원의 필터 목록과 공개 필터 상세는 404를 반환한다")
+    void getFilters_withdrawnAuthor_returnsNotFoundForListAndDetail() throws Exception {
         // Given
         UUID owner = createUser(jdbcTemplate);
         UUID viewer = createUser(jdbcTemplate);
@@ -244,9 +249,23 @@ class FilterReadApiTest extends IntegrationTestSupport {
 
         // When & Then
         performAs(viewer, get(LIST_PATH, owner))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.filters", hasSize(0)));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("BUSINESS_ERROR"))
+                .andExpect(jsonPath("$.message").value("작성자를 찾을 수 없습니다."));
         performAs(viewer, get(DETAIL_PATH, filter)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 회원의 필터 목록은 404를 반환한다")
+    void getAuthorFilters_missingAuthor_returnsNotFound() throws Exception {
+        // Given
+        UUID viewer = createUser(jdbcTemplate);
+
+        // When & Then
+        performAs(viewer, get(LIST_PATH, UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("BUSINESS_ERROR"))
+                .andExpect(jsonPath("$.message").value("작성자를 찾을 수 없습니다."));
     }
 
     @Test
@@ -356,6 +375,9 @@ class FilterReadApiTest extends IntegrationTestSupport {
                 .andExpect(jsonPath(list + ".responses['200'].content['*/*'].schema['$ref']")
                         .value("#/components/schemas/AuthorFilterListResponse"))
                 .andExpect(jsonPath(list + ".responses['403']").exists())
+                .andExpect(jsonPath(
+                        list + ".responses['404'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ErrorResponse"))
                 .andExpect(jsonPath(detail + ".security[0].accessToken").exists())
                 .andExpect(jsonPath(detail + ".responses['200'].content['*/*'].schema['$ref']")
                         .value("#/components/schemas/FilterDetailResponse"))

@@ -142,6 +142,10 @@ public class FilterService {
             int page,
             int pageSize
     ) {
+        if (!userRepository.existsActiveById(artistId)) {
+            throw new NotFoundException(ErrorCode.BUSINESS_ERROR, "작성자를 찾을 수 없습니다.");
+        }
+
         FilterSlice slice = filterRepository.findVisibleByArtistId(
                 artistId,
                 viewerId,

@@ -70,14 +70,15 @@ public interface FilterApiDocs {
 
     @Operation(summary = "작성자의 필터 목록 조회", description = """
             공개 필터를 생성 최신순으로 반환합니다. 본인 목록에는 초안과 비공개 필터도 포함됩니다.
-            정지 회원도 조회할 수 있으며, 표시할 필터가 없으면 빈 목록을 반환합니다.
+            정지 회원도 조회할 수 있습니다. 대상 회원이 존재하고 탈퇴하지 않았으면 표시할 필터가 없을 때 빈 목록을 반환합니다.
             page는 1부터 시작하고 기본 pageSize는 20입니다. hasNext가 true이면 다음 페이지를 조회합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "필터 목록 조회 성공", useReturnTypeSchema = true),
             @ApiResponse(responseCode = "400", description = "잘못된 회원 ID 또는 페이지 조건", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "유효하지 않은 인증 정보", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "403", description = "일반 사용자 API에 접근할 수 없는 토큰", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
+            @ApiResponse(responseCode = "403", description = "일반 사용자 API에 접근할 수 없는 토큰", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "존재하지 않거나 탈퇴한 작성자", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))
     })
     ResponseEntity<AuthorFilterListResponse> getAuthorFilters(
             @Parameter(name = "userId", description = "필터를 만든 회원 ID", schema = @Schema(type = "string", format = "uuid")) String artistId,
