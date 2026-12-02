@@ -310,6 +310,27 @@ class FilterReadApiTest extends IntegrationTestSupport {
                 .andExpect(status().isBadRequest());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "1073741824, 2, 200",
+            "1073741825, 2, 400",
+            "30000000, 100, 400",
+            "42949674, 100, 400"
+    })
+    @DisplayName("페이지 오프셋이 JPA 한도 이내면 200, 넘으면 400을 반환한다")
+    void getAuthorFilters_pageOffset_returnsExpectedStatus(
+            String page,
+            String pageSize,
+            int expectedStatus
+    ) throws Exception {
+        // Given
+        UUID owner = createUser(jdbcTemplate);
+
+        // When & Then
+        performAs(owner, get(LIST_PATH, owner).param("page", page).param("pageSize", pageSize))
+                .andExpect(status().is(expectedStatus));
+    }
+
     @Test
     @DisplayName("잘못된 경로 ID는 목록과 상세에서 400을 반환한다")
     void getOwnedFilters_invalidPathId_returnsBadRequest() throws Exception {

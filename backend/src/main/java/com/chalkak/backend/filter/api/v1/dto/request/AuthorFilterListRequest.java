@@ -1,6 +1,8 @@
 package com.chalkak.backend.filter.api.v1.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
@@ -21,5 +23,11 @@ public record AuthorFilterListRequest(
     public AuthorFilterListRequest {
         page = page == null ? DEFAULT_PAGE : page;
         pageSize = pageSize == null ? DEFAULT_PAGE_SIZE : pageSize;
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "조회 조건이 올바르지 않습니다.")
+    public boolean isValidOffset() {
+        return (page - 1L) * pageSize <= Integer.MAX_VALUE;
     }
 }
