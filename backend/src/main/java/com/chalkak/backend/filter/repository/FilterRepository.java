@@ -34,6 +34,8 @@ public interface FilterRepository {
             Instant now
     );
 
+    List<UUID> findPhotoUploadIds(UUID filterId);
+
     List<PostImageUpload> findPhotoUploads(UUID filterId);
 
     void replacePhotoUploads(UUID filterId, List<UUID> uploadIds);

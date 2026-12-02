@@ -71,6 +71,13 @@ public interface FilterJpaRepository extends JpaRepository<Filter, UUID> {
     );
 
     @Query(value = """
+            SELECT upload_id
+            FROM filter_photos
+            WHERE filter_id = :filterId
+            """, nativeQuery = true)
+    List<UUID> findPhotoUploadIds(@Param("filterId") UUID filterId);
+
+    @Query(value = """
             SELECT u.* FROM filter_photos p
             JOIN post_image_uploads u ON u.id = p.upload_id
             WHERE p.filter_id = :filterId

@@ -78,6 +78,11 @@ public class FilterRepositoryImpl implements FilterRepository {
     }
 
     @Override
+    public List<UUID> findPhotoUploadIds(UUID filterId) {
+        return filterJpaRepository.findPhotoUploadIds(filterId);
+    }
+
+    @Override
     public List<PostImageUpload> findPhotoUploads(UUID filterId) {
         return filterJpaRepository.findPhotoUploads(filterId);
     }

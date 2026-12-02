@@ -255,9 +255,7 @@ public class FilterService {
         if (uploadIds.isEmpty()) {
             return;
         }
-        Set<UUID> currentUploadIds = filterRepository.findPhotoUploads(filterId).stream()
-                .map(PostImageUpload::getId)
-                .collect(Collectors.toSet());
+        Set<UUID> currentUploadIds = Set.copyOf(filterRepository.findPhotoUploadIds(filterId));
 
         // 여러 초안에서 같은 업로드를 동시에 연결하더라도 업로드 행을 같은 순서로 잠근다.
         List<UUID> newUploadIds = uploadIds.stream()
