@@ -27,6 +27,9 @@ public interface FilterJpaRepository extends JpaRepository<Filter, UUID> {
             """, nativeQuery = true)
     Optional<UUID> findEmptyDraftId(@Param("artistId") UUID artistId);
 
+    /**
+     * 공개 범위 조건을 바꿀 때는 상세 조회용 {@link #findVisibleById(UUID, UUID)}도 함께 수정한다.
+     */
     @Query("""
             SELECT f FROM Filter f
             JOIN f.artist a
