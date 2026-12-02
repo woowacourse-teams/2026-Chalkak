@@ -23,8 +23,9 @@ import org.springframework.http.ResponseEntity;
 @SecurityRequirement(name = "accessToken")
 public interface FilterApiDocs {
 
-    @Operation(summary = "필터 초안 생성", description = "이용 가능한 작가가 빈 필터 초안을 생성합니다.")
+    @Operation(summary = "필터 초안 준비", description = "이용 가능한 작가의 빈 초안을 반환하고, 빈 초안이 없으면 새로 생성합니다.")
     @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "기존 빈 초안 반환", useReturnTypeSchema = true),
             @ApiResponse(responseCode = "201", description = "필터 초안 생성 성공", useReturnTypeSchema = true),
             @ApiResponse(responseCode = "401", description = "유효하지 않은 인증 정보", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "작가 권한 없음, 이용 정지 또는 일반 사용자 API에 접근할 수 없는 토큰", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponse.class)))

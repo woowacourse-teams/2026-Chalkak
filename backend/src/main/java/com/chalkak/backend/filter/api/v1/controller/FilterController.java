@@ -13,9 +13,9 @@ import com.chalkak.backend.filter.api.v1.dto.response.FilterDetailResponse;
 import com.chalkak.backend.filter.api.v1.dto.response.FilterDraftResponse;
 import com.chalkak.backend.filter.service.AuthorFilterListResult;
 import com.chalkak.backend.filter.service.FilterDetailResult;
+import com.chalkak.backend.filter.service.FilterDraftResult;
 import com.chalkak.backend.filter.service.FilterService;
 import jakarta.validation.Valid;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,9 +40,12 @@ public class FilterController implements FilterApiDocs {
     @RequiresUsableUser
     @PostMapping("/filters")
     public ResponseEntity<FilterDraftResponse> createDraft(@LoginUser AuthenticatedUser loginUser) {
-        UUID filterId = filterService.createDraft(loginUser.userId());
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(new FilterDraftResponse(filterId));
+        FilterDraftResult result = filterService.prepareDraft(loginUser.userId());
+        FilterDraftResponse response = new FilterDraftResponse(result.filterId());
+        if (result.created()) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        }
+        return ResponseEntity.ok(response);
     }
 
     @Override

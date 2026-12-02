@@ -17,6 +17,16 @@ import org.springframework.data.repository.query.Param;
 
 public interface FilterJpaRepository extends JpaRepository<Filter, UUID> {
 
+    @Query(value = """
+            SELECT f.id FROM filters f
+            WHERE f.artist_id = :artistId AND f.status = 'DRAFT' AND f.deleted_at IS NULL
+                AND f.name IS NULL AND f.description IS NULL
+                AND NOT EXISTS (SELECT 1 FROM filter_photos p WHERE p.filter_id = f.id)
+            ORDER BY f.created_at DESC, f.id DESC
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<UUID> findEmptyDraftId(@Param("artistId") UUID artistId);
+
     @Query("""
             SELECT f FROM Filter f
             JOIN f.artist a

@@ -25,6 +25,11 @@ public class FilterRepositoryImpl implements FilterRepository {
     }
 
     @Override
+    public Optional<UUID> findEmptyDraftId(UUID artistId) {
+        return filterJpaRepository.findEmptyDraftId(artistId);
+    }
+
+    @Override
     public FilterSlice findVisibleByArtistId(
             UUID artistId,
             UUID viewerId,

@@ -57,9 +57,16 @@ public class FilterService {
     }
 
     @Transactional
-    public UUID createDraft(UUID userId) {
-        User artist = getActiveArtist(userId, "작가만 필터 초안을 만들 수 있습니다.");
-        return filterRepository.save(Filter.createDraft(artist, Instant.now())).getId();
+    public FilterDraftResult prepareDraft(UUID userId) {
+        // 같은 작가의 동시 요청이 모두 빈 초안이 없다고 판단하지 않도록 조회 전 작가 행을 잠근다.
+        User artist = requireArtist(userRepository.findActiveByIdForUpdate(userId),
+                "작가만 필터 초안을 만들 수 있습니다.");
+        Optional<UUID> emptyDraftId = filterRepository.findEmptyDraftId(artist.getId());
+        if (emptyDraftId.isPresent()) {
+            return new FilterDraftResult(emptyDraftId.get(), false);
+        }
+        Filter draft = filterRepository.save(Filter.createDraft(artist, Instant.now()));
+        return new FilterDraftResult(draft.getId(), true);
     }
 
     @Transactional(propagation = Propagation.NEVER)

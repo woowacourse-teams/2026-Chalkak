@@ -11,6 +11,8 @@ public interface FilterRepository {
 
     Filter save(Filter filter);
 
+    Optional<UUID> findEmptyDraftId(UUID artistId);
+
     FilterSlice findVisibleByArtistId(
             UUID artistId,
             UUID viewerId,
