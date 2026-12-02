@@ -205,12 +205,24 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     @ValueSource(strings = {"PUBLIC", "PRIVATE"})
     @DisplayName("공개했거나 비공개로 내린 필터는 수정할 수 없다")
     void updateDraft_nonDraft_returnsBadRequest(String filterStatus) throws Exception {
+        // Given
         UUID artistId = createArtist();
+        UUID filterId = createFilter(artistId, filterStatus);
+        UUID uploadId = createUpload(artistId, "READY");
+
+        // When & Then
         updateDraft(
                 artistId,
-                createFilter(artistId, filterStatus),
+                filterId,
                 UPDATE_NAME
         ).andExpect(status().isBadRequest());
+        updateDraft(
+                artistId,
+                filterId,
+                photos(uploadId)
+        ).andExpect(status().isBadRequest());
+        assertThat(getPhotoIds(filterId)).isEmpty();
+        assertThat(getClaimedAt(uploadId)).isNull();
     }
 
     @Test

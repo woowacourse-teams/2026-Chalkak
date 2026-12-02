@@ -1,6 +1,5 @@
 package com.chalkak.backend.filter.service;
 
-import com.chalkak.backend.exception.BusinessException;
 import com.chalkak.backend.exception.ErrorCode;
 import com.chalkak.backend.exception.ForbiddenException;
 import com.chalkak.backend.exception.NotFoundException;
@@ -51,17 +50,22 @@ public class FilterService {
         Filter filter = filterRepository.findActiveByIdForUpdate(filterId)
                 .orElseThrow(this::filterNotFound);
         validateFilterOwner(filter, userId);
-        filter.updateDraft(
-                name,
-                description,
-                Instant.now()
-        );
+        Instant now = Instant.now();
+        if (name != null || description != null) {
+            filter.updateDraft(
+                    name,
+                    description,
+                    now
+            );
+        }
         if (uploadIds != null) {
-            replacePhotos(
+            List<UUID> replacementUploadIds = filter.replacePhotos(uploadIds, now).uploadIds();
+            claimNewPhotos(
                     filterId,
                     userId,
-                    uploadIds
+                    replacementUploadIds
             );
+            filterRepository.replacePhotoUploads(filterId, replacementUploadIds);
         }
     }
 
@@ -129,14 +133,11 @@ public class FilterService {
         return artist;
     }
 
-    private void replacePhotos(
+    private void claimNewPhotos(
             UUID filterId,
             UUID userId,
             List<UUID> uploadIds
     ) {
-        if (Set.copyOf(uploadIds).size() != uploadIds.size()) {
-            throw new BusinessException(ErrorCode.BUSINESS_ERROR, "같은 소개 사진을 중복해서 연결할 수 없습니다.");
-        }
         Set<UUID> currentUploadIds = filterRepository.findPhotoUploads(filterId).stream()
                 .map(PostImageUpload::getId)
                 .collect(Collectors.toSet());
@@ -153,7 +154,6 @@ public class FilterService {
                             "업로드한 사진을 찾을 수 없습니다."));
             upload.claim(Instant.now());
         }
-        filterRepository.replacePhotoUploads(filterId, uploadIds);
     }
 
     private FilterDetailResult.Photo toPhoto(PostImageUpload upload) {

@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -28,6 +29,7 @@ public class Filter {
 
     private static final int MAX_NAME_LENGTH = 30;
     private static final int MAX_DESCRIPTION_LENGTH = 500;
+    private static final String DRAFT_UPDATE_ERROR = "초안 상태의 필터만 수정할 수 있습니다.";
 
     @Id
     @Generated
@@ -72,7 +74,7 @@ public class Filter {
             String description,
             Instant now
     ) {
-        validateDraft("초안 상태의 필터만 수정할 수 있습니다.");
+        validateDraft(DRAFT_UPDATE_ERROR);
         if (name != null) {
             this.name = normalizeText(
                     name,
@@ -88,6 +90,13 @@ public class Filter {
             );
         }
         updatedAt = now;
+    }
+
+    public FilterPhotos replacePhotos(List<UUID> uploadIds, Instant now) {
+        validateDraft(DRAFT_UPDATE_ERROR);
+        FilterPhotos photos = new FilterPhotos(uploadIds);
+        updatedAt = now;
+        return photos;
     }
 
     public void deleteDraft(Instant now) {
