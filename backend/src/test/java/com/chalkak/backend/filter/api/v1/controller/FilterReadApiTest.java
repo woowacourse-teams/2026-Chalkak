@@ -387,13 +387,12 @@ class FilterReadApiTest extends IntegrationTestSupport {
     private UUID createFilter(UUID owner, FilterStatus filterStatus) {
         return jdbcTemplate.queryForObject(
                 """
-                        INSERT INTO filters (artist_id, name, description, status, published_at)
-                        VALUES (?, '테스트 필터', '필터 설명', ?, CASE WHEN ? = 'DRAFT' THEN NULL ELSE CURRENT_TIMESTAMP END)
+                        INSERT INTO filters (artist_id, name, description, status)
+                        VALUES (?, '테스트 필터', '필터 설명', ?)
                         RETURNING id
                         """,
                 UUID.class,
                 owner,
-                filterStatus.name(),
                 filterStatus.name()
         );
     }

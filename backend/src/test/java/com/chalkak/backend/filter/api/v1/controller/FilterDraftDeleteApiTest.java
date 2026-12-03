@@ -211,13 +211,12 @@ class FilterDraftDeleteApiTest extends IntegrationTestSupport {
     private UUID createFilter(UUID artistId, String filterStatus) {
         return jdbcTemplate.queryForObject(
                 """
-                        INSERT INTO filters (artist_id, status, published_at)
-                        VALUES (?, ?, CASE WHEN ? = 'DRAFT' THEN NULL ELSE CURRENT_TIMESTAMP END)
+                        INSERT INTO filters (artist_id, status)
+                        VALUES (?, ?)
                         RETURNING id
                         """,
                 UUID.class,
                 artistId,
-                filterStatus,
                 filterStatus
         );
     }

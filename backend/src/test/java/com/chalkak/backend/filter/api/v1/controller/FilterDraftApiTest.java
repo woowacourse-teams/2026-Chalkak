@@ -368,14 +368,12 @@ class FilterDraftApiTest extends IntegrationTestSupport {
     ) {
         return jdbcTemplate.queryForObject(
                 """
-                        INSERT INTO filters (artist_id, status, published_at, deleted_at)
-                        VALUES (?, ?, CASE WHEN ? <> 'DRAFT' THEN CURRENT_TIMESTAMP END,
-                            CASE WHEN ? THEN CURRENT_TIMESTAMP END)
+                        INSERT INTO filters (artist_id, status, deleted_at)
+                        VALUES (?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END)
                         RETURNING id
                         """,
                 UUID.class,
                 artistId,
-                status,
                 status,
                 deleted
         );

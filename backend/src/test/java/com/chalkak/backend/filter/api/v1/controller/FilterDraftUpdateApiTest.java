@@ -591,13 +591,12 @@ class FilterDraftUpdateApiTest extends IntegrationTestSupport {
     private UUID createFilter(UUID artistId, String filterStatus) {
         return jdbcTemplate.queryForObject(
                 """
-                        INSERT INTO filters (artist_id, name, description, status, published_at)
-                        VALUES (?, '기존 이름', '기존 설명', ?, CASE WHEN ? = 'DRAFT' THEN NULL ELSE CURRENT_TIMESTAMP END)
+                        INSERT INTO filters (artist_id, name, description, status)
+                        VALUES (?, '기존 이름', '기존 설명', ?)
                         RETURNING id
                         """,
                 UUID.class,
                 artistId,
-                filterStatus,
                 filterStatus
         );
     }

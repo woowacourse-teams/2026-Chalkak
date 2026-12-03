@@ -4,16 +4,12 @@ CREATE TABLE filters (
     name VARCHAR(30),
     description VARCHAR(500),
     status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
-    save_count BIGINT NOT NULL DEFAULT 0,
-    published_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_filters_artist FOREIGN KEY (artist_id) REFERENCES users (id) ON DELETE RESTRICT,
     CONSTRAINT ck_filters_status CHECK (status IN ('DRAFT', 'PUBLIC', 'PRIVATE')),
-    CONSTRAINT ck_filters_published CHECK ((published_at IS NULL) = (status = 'DRAFT')),
-    CONSTRAINT ck_filters_delete_draft_only CHECK (deleted_at IS NULL OR status = 'DRAFT'),
-    CONSTRAINT ck_filters_save_count_not_negative CHECK (save_count >= 0)
+    CONSTRAINT ck_filters_delete_draft_only CHECK (deleted_at IS NULL OR status = 'DRAFT')
 );
 
 CREATE INDEX ix_filters_artist_created ON filters (artist_id, created_at DESC);
