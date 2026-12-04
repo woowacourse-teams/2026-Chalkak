@@ -16,6 +16,7 @@ import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -115,7 +116,33 @@ class AdminUserQueryRepositoryTest {
     }
 
     @Test
-    @DisplayName("활성 사용자 상세에 소셜 제공자와 관리자 공개 게시물 상태별 개수를 제공한다")
+    @DisplayName("회원 목록의 검수 대기 건수는 삭제된 게시물을 제외하고 승인·거절 건수는 삭제된 게시물도 포함한다")
+    void findUsers_activeUser_excludesDeletedPendingPostFromCounts() {
+        // Given
+        AdminUserQueryCriteria criteria = new AdminUserQueryCriteria(
+                AdminUserStatus.ACTIVE,
+                null,
+                AdminUserSort.CREATED_AT_ASC
+        );
+
+        // When
+        AdminPage<AdminUserSummaryProjection> result = adminUserQueryRepository.findUsers(
+                criteria,
+                1,
+                20
+        );
+
+        // Then
+        assertThat(result.items()).singleElement().satisfies(user -> {
+            assertThat(user.userId()).isEqualTo(ACTIVE_USER_ID);
+            assertThat(user.pendingPostCount()).isEqualTo(1);
+            assertThat(user.approvedPostCount()).isEqualTo(1);
+            assertThat(user.rejectedPostCount()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    @DisplayName("활성 사용자 상세는 소셜 제공자와 삭제된 검수 대기 게시물을 제외한 상태별 개수를 제공한다")
     void findUserById_activeUser_returnsProviderSignatureAndVisiblePostCounts() {
         // When
         AdminUserDetailProjection result = adminUserQueryRepository
@@ -228,7 +255,14 @@ class AdminUserQueryRepositoryTest {
     }
 
     private void insertPostsForActiveUser() {
-        for (int index = 0; index < 4; index++) {
+        List<String> moderationStatuses = List.of(
+                "VALIDATING",
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "PENDING"
+        );
+        for (int index = 0; index < moderationStatuses.size(); index++) {
             UUID topicId = UUID.fromString(
                     "0198fb10-0000-7000-8000-00000000000" + (index + 1));
             UUID photoId = UUID.fromString(
@@ -269,16 +303,18 @@ class AdminUserQueryRepositoryTest {
                     """
                             INSERT INTO posts (
                                 id, user_id, topic_id, photo_id, title,
-                                moderation_status, created_at, updated_at
+                                moderation_status, created_at, updated_at, deleted_at
                             ) VALUES (?, ?, ?, ?, ?, CAST(? AS moderation_status),
-                                      CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                                      CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                                      CASE WHEN ? THEN CURRENT_TIMESTAMP END)
                             """,
                     postId,
                     ACTIVE_USER_ID,
                     topicId,
                     photoId,
                     "게시물 " + index,
-                    new String[]{"VALIDATING", "PENDING", "APPROVED", "REJECTED"}[index]
+                    moderationStatuses.get(index),
+                    index >= 2 // 내부 검증 중인 게시물과 첫 검수 대기 게시물은 삭제되지 않았다.
             );
         }
     }
