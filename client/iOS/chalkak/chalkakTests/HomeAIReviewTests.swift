@@ -618,6 +618,30 @@ struct HomeAIReviewTests {
         #expect(model.viewState.aiReview.message == nil)
     }
 
+    @Test("다른 날 사진을 지울 때 캘린더 조회가 실패하는 상황이어도 오늘 사진과 AI 리뷰는 그대로다")
+    func deletingAnotherDayWithFailingCalendarKeepsTodayPhoto() async {
+        // Given 맨 위 카드가 오늘 사진 "10"(AI 리뷰 완료), 이번 주 기록에 어제 사진 "20"이 있다. 이후 캘린더 조회는 실패한다
+        // When  홈이 게시물 "20" 삭제를 전달받는다
+        // Then  맨 위 카드는 게시물 "10" 그대로, 피드백 카드가 보이고, 이번 주 기록에서 "20"만 빠진다
+        let repository = ReviewRepositoryProbe(fetches: [.value(Self.review(.completed))])
+        let sleep = ReviewSleepProbe()
+        let yesterday = RecordMonth.calendar.date(byAdding: .day, value: -1, to: Self.heroDate)!
+        let loader = DeletedPostLoaderProbe(posts: [
+            DeletedPostLoaderProbe.post("10", on: Self.heroDate),
+            DeletedPostLoaderProbe.post("20", on: yesterday)
+        ])
+        let model = await Self.homeWithObservedReview(loader, repository: repository, sleep: sleep)
+        loader.failsCalendar = true
+
+        await model.removeDeletedPost("20").value
+
+        #expect(Self.heroPostID(model) == "10")
+        #expect(model.feedbackPostID == "10")
+        #expect(model.feedbackPhase != nil)
+        #expect(!model.viewState.week.contains { $0.post?.postId == "20" })
+        #expect(model.viewState.week.contains { $0.post?.postId == "10" })
+    }
+
     @Test("삭제 뒤 다시 불러오기가 실패해도 지운 사진의 AI 리뷰를 조회하지 않는다")
     func deletingTodayPostWithFailedReloadDoesNotFetchReview() async {
         // Given TC 1과 같은 상태. 다시 불러올 때 캘린더 조회가 실패한다
