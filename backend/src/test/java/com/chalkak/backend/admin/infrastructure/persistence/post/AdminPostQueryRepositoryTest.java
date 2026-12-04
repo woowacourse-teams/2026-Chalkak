@@ -213,7 +213,37 @@ class AdminPostQueryRepositoryTest {
     }
 
     @Test
-    @DisplayName("각 목록 필터는 삭제 여부와 관계없이 해당 조건만 정확히 적용한다")
+    @DisplayName("검수 대기 목록은 삭제된 게시물을 페이지 계산 전에 제외한다")
+    void findPosts_pendingStatus_excludesSoftDeletedBeforePagination() {
+        // Given
+        jdbcTemplate.update(
+                "UPDATE posts SET moderation_status = 'PENDING', moderated_at = NULL WHERE id = ?",
+                DELETED_POST_ID
+        );
+        AdminPostQueryCriteria criteria = new AdminPostQueryCriteria(
+                ModerationStatus.PENDING,
+                null,
+                null,
+                AdminPostSort.CREATED_AT_DESC,
+                null,
+                null
+        );
+
+        // When
+        AdminPage<AdminPostSummaryProjection> result = adminPostQueryRepository.findPosts(
+                criteria,
+                1,
+                1
+        );
+
+        // Then
+        assertThat(result.items()).extracting(AdminPostSummaryProjection::postId)
+                .containsExactly(PENDING_POST_ID);
+        assertThat(result.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("승인 상태·주제·사용자 필터는 삭제 여부와 관계없이 해당 조건을 적용한다")
     void findPosts_eachFilter_returnsMatchingPosts() {
         // When
         AdminPage<AdminPostSummaryProjection> statusResult = adminPostQueryRepository.findPosts(
