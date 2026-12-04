@@ -144,11 +144,15 @@ data class HomeFeedTarget(
     val thumbnailImageUrl: String?,
 )
 
-// 사진 카드의 게시물 ID를 알 때만 열 피드가 있다. 다른 카드 상태와 게시물 ID를 모르는 사진은 null이다.
+// 승인된 사진 카드의 게시물 ID를 알 때만 열 피드가 있다. 다른 카드 상태, 게시물 ID를 모르는 사진, 검수 대기 사진은 null이다.
+// 검수 대기 게시물은 피드로 열지 않는다(POST-007, #1070). 피드는 내 게시물이면 AI 리뷰를 조회하는데,
+// 검수 대기 게시물은 서버가 404를 돌려줘 "AI 피드백을 확인할 수 없는 게시물이에요." 팝업이 뜨기 때문이다.
 // 예: Photo(imageUrl = "thumb", postId = "post-1") → HomeFeedTarget("post-1", true, "thumb")
+//     Photo(imageUrl = "thumb", isPending = true, postId = "post-2") → null
 val HomeHeroState.feedTarget: HomeFeedTarget?
     get() {
         val photo = this as? HomeHeroState.Photo ?: return null
+        if (photo.isPending) return null
         val postId = photo.postId ?: return null
         return HomeFeedTarget(postId = postId, isOwnedByCurrentUser = true, thumbnailImageUrl = photo.thumbnailUrl)
     }
