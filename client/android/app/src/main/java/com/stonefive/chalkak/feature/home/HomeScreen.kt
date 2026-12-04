@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -85,6 +83,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 const val HOME_CONTENT_TEST_TAG = "home-content"
+const val HOME_ISSUE_CAROUSEL_TEST_TAG = "home-issue-carousel"
 
 @Composable
 fun HomeScreen(
@@ -335,18 +334,11 @@ private fun HomeContent(
     val currentOnLoadMoreBanners by rememberUpdatedState(onLoadMoreBanners)
     val currentOnInteraction by rememberUpdatedState(onInteraction)
     val issuePagerState = rememberPagerState { currentUiState.issueCarouselPageCount }
-    LaunchedEffect(listState, issuePagerState) {
+    LaunchedEffect(issuePagerState) {
         snapshotFlow {
-            val state = currentUiState
-            val lastVisibleIssue = if (state.isIssueOnTop) {
-                issuePagerState.layoutInfo.visiblePagesInfo
-                    .maxOfOrNull { it.index }
-            } else {
-                listState.layoutInfo.visibleItemsInfo
-                    .mapNotNull { it.key as? HomeIssueItemKey }
-                    .maxOfOrNull { it.index }
-            }
-            state.shouldLoadMoreBanners(lastVisibleIssue)
+            val lastVisibleIssue = issuePagerState.layoutInfo.visiblePagesInfo
+                .maxOfOrNull { it.index }
+            currentUiState.shouldLoadMoreBanners(lastVisibleIssue)
         }.distinctUntilChanged().collect { shouldLoadMore ->
             if (shouldLoadMore) currentOnLoadMoreBanners()
         }
@@ -432,7 +424,7 @@ private fun HomeContent(
                     )
                 }
             }
-            if (uiState.isIssueOnTop && uiState.showsIssue) {
+            if (uiState.showsIssue) {
                 item(key = "issue-carousel") {
                     Column(
                         modifier = Modifier
@@ -461,7 +453,7 @@ private fun HomeContent(
                                 isLoadingMore = uiState.isLoadingMoreBanners,
                                 onIssueClick = onIssueClick,
                                 onRetryLoadMore = onLoadMoreBanners,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().testTag(HOME_ISSUE_CAROUSEL_TEST_TAG),
                                 onIssueTap = { banner, page ->
                                     onInteraction(HomeInteraction.Issue(banner.id, position = page + 1))
                                 },
@@ -472,15 +464,7 @@ private fun HomeContent(
             }
             if (uiState.showsWeeklyRecord) {
                 item {
-                    Spacer(
-                        modifier = Modifier.height(
-                            if (uiState.showsFeedback && !uiState.isIssueOnTop) {
-                                ChalkakTheme.spacing.xl
-                            } else {
-                                ChalkakTheme.spacing.xxl
-                            },
-                        ),
-                    )
+                    Spacer(modifier = Modifier.height(ChalkakTheme.spacing.xxl))
                     HomeWeeklyRecord(
                         days = uiState.week,
                         status = uiState.recordsStatus,
@@ -535,71 +519,6 @@ private fun HomeContent(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            if (!uiState.isIssueOnTop && uiState.showsIssue) {
-                item(key = "issue-header") {
-                    HomeIssueHeader(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = ChalkakTheme.spacing.screenHorizontal,
-                                top = ChalkakTheme.spacing.xxl,
-                                end = ChalkakTheme.spacing.screenHorizontal,
-                            ),
-                    )
-                }
-                if (uiState.banners.isEmpty()) {
-                    item(key = "issue-loading") {
-                        HomeIssueSection(
-                            banner = null,
-                            onIssueClick = onIssueClick,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = ChalkakTheme.spacing.screenHorizontal)
-                                .padding(top = ChalkakTheme.spacing.lg),
-                            showHeader = false,
-                        )
-                    }
-                }
-                itemsIndexed(
-                    items = uiState.banners,
-                    key = { index, banner -> HomeIssueItemKey(banner.id, index) },
-                ) { index, banner ->
-                    HomeIssueSection(
-                        banner = banner,
-                        onIssueClick = { title, url ->
-                            onInteraction(HomeInteraction.Issue(banner.id, position = index + 1))
-                            onIssueClick(title, url)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = ChalkakTheme.spacing.screenHorizontal)
-                            .padding(top = if (index == 0) ChalkakTheme.spacing.lg else ChalkakTheme.spacing.xxl),
-                        showHeader = false,
-                    )
-                }
-                if (uiState.isLoadingMoreBanners || uiState.bannerLoadMoreError) {
-                    item(key = "issue-pagination") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(ChalkakTheme.spacing.xl),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (uiState.isLoadingMoreBanners) {
-                                CircularProgressIndicator(color = ChalkakTheme.colors.actionPrimary)
-                            } else {
-                                TextButton(onClick = onLoadMoreBanners) {
-                                    Text(
-                                        text = "다시 시도",
-                                        color = ChalkakTheme.colors.actionPrimary,
-                                        style = ChalkakTheme.typography.body,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -660,11 +579,6 @@ private fun Modifier.homeBottomDivider(): Modifier {
         )
     }
 }
-
-private data class HomeIssueItemKey(
-    val id: String,
-    val index: Int,
-) : java.io.Serializable
 
 private val HomeDateFormatter = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
 private val HomeDividerWidth = 0.5.dp
