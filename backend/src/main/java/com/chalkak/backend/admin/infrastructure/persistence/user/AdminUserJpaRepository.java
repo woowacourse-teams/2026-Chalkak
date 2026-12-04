@@ -27,6 +27,7 @@ public interface AdminUserJpaRepository extends JpaRepository<User, UUID> {
                 (SELECT COUNT(post)
                  FROM Post post
                  WHERE post.author.id = user.id
+                   AND post.deletedAt IS NULL
                    AND post.moderationStatus = :#{T(com.chalkak.backend.post.domain.ModerationStatus).PENDING}),
                 (SELECT COUNT(post)
                  FROM Post post
@@ -69,6 +70,7 @@ public interface AdminUserJpaRepository extends JpaRepository<User, UUID> {
                 (SELECT COUNT(post)
                  FROM Post post
                  WHERE post.author.id = user.id
+                   AND post.deletedAt IS NULL
                    AND post.moderationStatus = :#{T(com.chalkak.backend.post.domain.ModerationStatus).PENDING}),
                 (SELECT COUNT(post)
                  FROM Post post

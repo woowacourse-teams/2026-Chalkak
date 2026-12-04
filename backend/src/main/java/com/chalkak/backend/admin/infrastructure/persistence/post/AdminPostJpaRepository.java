@@ -43,6 +43,8 @@ public interface AdminPostJpaRepository extends JpaRepository<Post, UUID> {
             LEFT JOIN PostLikeCounter counter ON counter.postId = post.id
             WHERE post.moderationStatus <> :#{T(com.chalkak.backend.post.domain.ModerationStatus).VALIDATING}
               AND (:#{#criteria.status() == null} = true OR post.moderationStatus = :#{#criteria.status()})
+              AND (:#{#criteria.status() != T(com.chalkak.backend.post.domain.ModerationStatus).PENDING} = true
+                   OR post.deletedAt IS NULL)
               AND (:#{#criteria.topicId() == null} = true OR topic.id = :#{#criteria.topicId()})
               AND (:#{#criteria.userId() == null} = true OR author.id = :#{#criteria.userId()})
               AND (:#{#criteria.instagramConsent() == null} = true

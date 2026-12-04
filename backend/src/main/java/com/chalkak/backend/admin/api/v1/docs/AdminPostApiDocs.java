@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public interface AdminPostApiDocs {
 
     @Operation(summary = "관리자 게시물 목록 조회", description = "승인 대기·승인·거절 게시물과 삭제된 게시물을 필터링해 조회합니다. "
+            + "status=PENDING이면 삭제된 게시물을 제외한 뒤 페이지를 나눕니다. "
             + "내부 검증 중 게시물은 노출하지 않습니다. "
             + "sort=likeCountDesc(인기순)는 topicId를 함께 지정해야 합니다. "
             + "인기순은 요청마다 현재 좋아요 수로 다시 정렬하므로, 페이지를 넘기는 사이 좋아요 수가 바뀌면 "
