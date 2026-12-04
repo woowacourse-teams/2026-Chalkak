@@ -144,9 +144,10 @@ class AdminPostQueryRepositoryTest {
     }
 
     @Test
-    @DisplayName("관리자 목록은 내부 검증 중 게시물을 제외하고 삭제된 게시물을 함께 조회한다")
-    void findPosts_noFilters_excludesValidatingAndIncludesSoftDeletedPost() {
+    @DisplayName("상태 미지정 목록은 내부 검증 중 게시물을 제외하고 삭제된 검수 대기 게시물도 조회한다")
+    void findPosts_noFilters_excludesValidatingAndIncludesSoftDeletedPendingPost() {
         // Given
+        setDeletedPostPending();
         AdminPostQueryCriteria criteria = criteria(AdminPostSort.CREATED_AT_DESC);
 
         // When
@@ -169,7 +170,7 @@ class AdminPostQueryRepositoryTest {
                 );
         assertThat(result.items()).extracting(AdminPostSummaryProjection::moderationStatus)
                 .containsExactly(
-                        ModerationStatus.APPROVED,
+                        ModerationStatus.PENDING,
                         ModerationStatus.PENDING,
                         ModerationStatus.APPROVED,
                         ModerationStatus.REJECTED
@@ -216,10 +217,7 @@ class AdminPostQueryRepositoryTest {
     @DisplayName("검수 대기 목록은 삭제된 게시물을 페이지 계산 전에 제외한다")
     void findPosts_pendingStatus_excludesSoftDeletedBeforePagination() {
         // Given
-        jdbcTemplate.update(
-                "UPDATE posts SET moderation_status = 'PENDING', moderated_at = NULL WHERE id = ?",
-                DELETED_POST_ID
-        );
+        setDeletedPostPending();
         AdminPostQueryCriteria criteria = new AdminPostQueryCriteria(
                 ModerationStatus.PENDING,
                 null,
@@ -798,6 +796,13 @@ class AdminPostQueryRepositoryTest {
                 AdminPostSort.CREATED_AT_DESC,
                 instagramConsent,
                 instagramId
+        );
+    }
+
+    private void setDeletedPostPending() {
+        jdbcTemplate.update(
+                "UPDATE posts SET moderation_status = 'PENDING', moderated_at = NULL WHERE id = ?",
+                DELETED_POST_ID
         );
     }
 
