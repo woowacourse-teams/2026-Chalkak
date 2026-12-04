@@ -160,7 +160,7 @@ Route는 상태를 수집하고 피처 결과를 상위 계층에 알린다.
 fun LoginRoute(
     onSignUpRequired: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: LoginViewModel = viewModel(factory = LoginViewModel.Factory),
+    viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
