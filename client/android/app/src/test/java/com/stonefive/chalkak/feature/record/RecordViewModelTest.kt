@@ -15,9 +15,12 @@ import com.stonefive.chalkak.domain.model.PostContent
 import com.stonefive.chalkak.domain.model.PostDetail
 import com.stonefive.chalkak.domain.model.PostPage
 import com.stonefive.chalkak.domain.model.PostStatus
+import com.stonefive.chalkak.domain.model.SignatureUpdateResult
+import com.stonefive.chalkak.domain.model.UserProfile
 import com.stonefive.chalkak.domain.repository.PhotoColorRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.RecordPreferenceRepository
+import com.stonefive.chalkak.domain.repository.UserRepository
 import com.stonefive.chalkak.feature.record.component.RecordPhotoStackStyle
 import java.time.LocalDate
 import java.time.YearMonth
@@ -1027,6 +1030,26 @@ class RecordViewModelTest {
     }
 
     @Test
+    fun `내 사인 API가 실패하면 기록 화면의 속표지 사인은 비어 있다`() = runTest {
+        // Given Hilt용 생성자로 만든 RecordViewModel, UserRepository.getMySignature()가 예외를 던짐
+        viewModel = RecordViewModel(
+            repository = repository,
+            savedStateHandle = SavedStateHandle(),
+            photoColorRepository = FakePhotoColorRepository(),
+            preferenceRepository = FakeRecordPreferenceRepository(),
+            userRepository = FailingSignatureUserRepository(),
+        )
+        // When  기록 화면을 불러온다
+        viewModel.loadSignature()
+        advanceUntilIdle()
+        // Then  화면 상태의 signatureUrl이 null이고 월 목록은 정상으로 불러온다
+        assertEquals(null, viewModel.uiState.value.signatureUrl)
+        assertEquals(null, viewModel.uiState.value.errorMessage)
+        val months = viewModel.uiState.value.availableMonths
+        assertEquals(true, months.containsAll(listOf(RecordLatestMonth, RecordTestMonth)))
+    }
+
+    @Test
     fun `사인을 받지 못하면 전에 받은 사인을 유지한다`() = runTest {
         var signature: String? = "https://example.com/sign.png"
         var fails = false
@@ -1380,6 +1403,14 @@ private class FakeRecordPreferenceRepository : RecordPreferenceRepository {
     override suspend fun setPhotoStackStyle(name: String) {
         style = name
     }
+}
+
+private class FailingSignatureUserRepository : UserRepository {
+    override suspend fun getMySignature(): UserProfile = error("network")
+
+    override suspend fun updateMySignature(signaturePng: ByteArray): SignatureUpdateResult = error("unused")
+
+    override suspend fun withdraw() = Unit
 }
 
 private class FakePostRepository : PostRepository {

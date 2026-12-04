@@ -1,15 +1,13 @@
 package com.stonefive.chalkak.feature.signature
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.SocialSignUpFailure
 import com.stonefive.chalkak.domain.model.SocialSignUpResult
 import com.stonefive.chalkak.domain.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class SignUpViewModel(private val authRepository: AuthRepository) : ViewModel() {
+@HiltViewModel
+class SignUpViewModel @Inject constructor(private val authRepository: AuthRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(SignUpUiState())
     val uiState: StateFlow<SignUpUiState> = _uiState.asStateFlow()
     private var nextMessageId = 0L
@@ -87,17 +86,6 @@ class SignUpViewModel(private val authRepository: AuthRepository) : ViewModel() 
         SocialSignUpFailure.MISSING_LOGIN_CONTEXT,
         SocialSignUpFailure.REAUTHENTICATION_REQUIRED,
         -> error("Handled before message mapping")
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                SignUpViewModel(
-                    authRepository = application.appContainer.authRepository,
-                )
-            }
-        }
     }
 
     private fun nextToast(text: String): UiMessage.Toast = UiMessage.Toast(

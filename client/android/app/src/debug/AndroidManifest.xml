@@ -12,5 +12,10 @@
             android:exported="true"
             android:theme="@style/Theme.Chalkak"
             android:windowSoftInputMode="adjustResize" />
+        <!-- 계측 테스트 전용: ChalkakNavHost를 Hilt Activity 안에서 그린다 -->
+        <activity
+            android:name="com.stonefive.chalkak.HiltComposeTestActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chalkak" />
     </application>
 </manifest>

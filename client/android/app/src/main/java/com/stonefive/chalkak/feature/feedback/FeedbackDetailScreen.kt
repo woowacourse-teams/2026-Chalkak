@@ -23,8 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakOutlinedButton
 import com.stonefive.chalkak.core.designsystem.component.dialog.ChalkakConfirmDialog
 import com.stonefive.chalkak.core.designsystem.component.dialog.ChalkakConfirmDialogStyle
@@ -50,10 +50,9 @@ fun FeedbackDetailRoute(
     onDeleted: () -> Unit,
     onReauthenticationRequired: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: FeedbackDetailViewModel = viewModel(
+    viewModel: FeedbackDetailViewModel = hiltViewModel<FeedbackDetailViewModel, FeedbackDetailViewModel.Factory>(
         key = "feedback-detail-$feedbackId",
-        factory = FeedbackDetailViewModel.factory(feedbackId),
-    ),
+    ) { factory -> factory.create(feedbackId) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)

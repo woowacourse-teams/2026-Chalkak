@@ -1,13 +1,9 @@
 package com.stonefive.chalkak.feature.upload
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.PostCreationFailure
 import com.stonefive.chalkak.domain.model.PostCreationResult
@@ -17,11 +13,18 @@ import com.stonefive.chalkak.domain.model.PostImagePreparationResult
 import com.stonefive.chalkak.domain.model.Topic
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.model.photoedit.PhotoEdit
+import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import com.stonefive.chalkak.domain.repository.PostCreationRepository
 import com.stonefive.chalkak.feature.instagramconsent.INVALID_INSTAGRAM_ID_MESSAGE
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import com.stonefive.chalkak.feature.instagramconsent.toInputState
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@HiltViewModel(assistedFactory = PhotoUploadViewModel.Factory::class)
 class PhotoUploadViewModel(
     private val postCreationRepository: PostCreationRepository,
     private val topicDate: LocalDate,
@@ -48,6 +52,30 @@ class PhotoUploadViewModel(
     private val sessionState: Flow<UserSessionState> = emptyFlow(),
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
 ) : ViewModel() {
+    @AssistedInject
+    constructor(
+        @ApplicationContext context: Context,
+        @Assisted topicDate: LocalDate,
+        postCreationRepository: PostCreationRepository,
+        savedStateHandle: SavedStateHandle,
+        authRepository: AuthRepository,
+        instagramConsentPreferences: InstagramConsentPreferenceRepository,
+        appConfigRepository: AppConfigRepository,
+    ) : this(
+        postCreationRepository = postCreationRepository,
+        topicDate = topicDate,
+        savedStateHandle = savedStateHandle,
+        sessionState = authRepository.sessionState,
+        instagramConsentPreferences = instagramConsentPreferences,
+        saveCaptureToGallery = { file -> saveCameraCaptureToGallery(context, file) },
+        isPhotoEditEnabled = { appConfigRepository.config.value.isPhotoEditEnabled },
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(topicDate: LocalDate): PhotoUploadViewModel
+    }
+
     private var consentGeneration = 0L
     private var activeUserId: String? = null
     private var creationTopic: Topic? = null
@@ -608,23 +636,6 @@ class PhotoUploadViewModel(
         private const val KEY_SELECTED_IMAGE = "upload_selected_image"
         private const val KEY_SELECTED_EDIT = "upload_selected_edit"
         private const val RESTORED_EDIT_FAILED_MESSAGE = "사진 편집 정보를 복원하지 못했어요. 사진을 다시 선택해 주세요."
-
-        fun factory(topicDate: LocalDate) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                PhotoUploadViewModel(
-                    postCreationRepository = application.appContainer.postCreationRepository,
-                    topicDate = topicDate,
-                    savedStateHandle = createSavedStateHandle(),
-                    sessionState = application.appContainer.authRepository.sessionState,
-                    instagramConsentPreferences = application.appContainer.instagramConsentPreferences,
-                    saveCaptureToGallery = { file -> saveCameraCaptureToGallery(application, file) },
-                    isPhotoEditEnabled = {
-                        application.appContainer.appConfigRepository.config.value.isPhotoEditEnabled
-                    },
-                )
-            }
-        }
 
         private const val GENERIC_ERROR_MESSAGE = "전시를 완료하지 못했어요. 다시 시도해 주세요."
         private const val CAMERA_CAPTURE_SAVE_FAILED_MESSAGE = "사진을 갤러리에 저장하지 못했어요."

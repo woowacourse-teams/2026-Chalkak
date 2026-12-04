@@ -2,13 +2,19 @@ package com.stonefive.chalkak.data.remote.notification
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.notification.NotificationPushData
 import com.stonefive.chalkak.data.local.notification.PushNotificationManager
+import com.stonefive.chalkak.di.PushDeviceRegistrar
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ChalkakFirebaseMessagingService : FirebaseMessagingService() {
+    @Inject
+    lateinit var pushDeviceRegistrar: PushDeviceRegistrar
+
     override fun onNewToken(token: String) {
-        (application as? ChalkakApplication)?.appContainer?.registerPushDevice(token)
+        pushDeviceRegistrar.register(token)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {

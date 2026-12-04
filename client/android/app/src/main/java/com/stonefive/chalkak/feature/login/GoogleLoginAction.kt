@@ -9,9 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.auth.GoogleCredentialFailure
 import com.stonefive.chalkak.core.auth.GoogleCredentialResult
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -25,7 +25,9 @@ fun rememberGoogleLoginAction(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val googleIdTokenClient = remember(context) {
-        (context.applicationContext as ChalkakApplication).appContainer.googleIdTokenClient
+        EntryPointAccessors
+            .fromApplication<LoginEntryPoint>(context.applicationContext)
+            .googleIdTokenClient()
     }
     val coroutineScope = rememberCoroutineScope()
     val currentOnStart by rememberUpdatedState(onStart)

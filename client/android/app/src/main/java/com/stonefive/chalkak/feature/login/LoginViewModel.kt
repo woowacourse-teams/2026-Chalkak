@@ -1,17 +1,15 @@
 package com.stonefive.chalkak.feature.login
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.SocialAuthFailure
 import com.stonefive.chalkak.domain.model.SocialLoginProvider
 import com.stonefive.chalkak.domain.model.SocialLoginResult
 import com.stonefive.chalkak.domain.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class LoginViewModel(
+@HiltViewModel
+class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val pendingNotificationNavigation: PendingNotificationNavigationStore,
 ) : ViewModel() {
@@ -140,18 +139,6 @@ class LoginViewModel(
             SocialLoginProvider.GOOGLE -> "Google"
             SocialLoginProvider.KAKAO -> "카카오"
         }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                LoginViewModel(
-                    authRepository = application.appContainer.authRepository,
-                    pendingNotificationNavigation = application.appContainer.pendingNotificationNavigation,
-                )
-            }
-        }
-    }
 
     private fun nextToast(text: String): UiMessage.Toast = UiMessage.Toast(
         id = nextMessageId++,

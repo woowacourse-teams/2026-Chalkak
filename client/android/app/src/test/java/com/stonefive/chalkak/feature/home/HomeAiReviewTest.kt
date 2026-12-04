@@ -5,6 +5,8 @@ import com.stonefive.chalkak.domain.model.AiReview
 import com.stonefive.chalkak.domain.model.AiReviewContent
 import com.stonefive.chalkak.domain.model.AiReviewCriterion
 import com.stonefive.chalkak.domain.model.AiReviewFeedback
+import com.stonefive.chalkak.domain.model.AppConfig
+import com.stonefive.chalkak.domain.model.AppConfigDiagnostics
 import com.stonefive.chalkak.domain.model.AuthorPostsPage
 import com.stonefive.chalkak.domain.model.BannerPage
 import com.stonefive.chalkak.domain.model.HomeFailure
@@ -12,6 +14,11 @@ import com.stonefive.chalkak.domain.model.HomeLike
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.HomeResult
 import com.stonefive.chalkak.domain.model.InstagramConsent
+import com.stonefive.chalkak.domain.model.NotificationDetail
+import com.stonefive.chalkak.domain.model.NotificationPage
+import com.stonefive.chalkak.domain.model.NotificationPushSettings
+import com.stonefive.chalkak.domain.model.NotificationPushSettingsUpdate
+import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.model.Post
 import com.stonefive.chalkak.domain.model.PostCalendar
 import com.stonefive.chalkak.domain.model.PostCalendarItem
@@ -20,6 +27,9 @@ import com.stonefive.chalkak.domain.model.PostDetail
 import com.stonefive.chalkak.domain.model.PostPage
 import com.stonefive.chalkak.domain.model.PostStatus
 import com.stonefive.chalkak.domain.model.PostUpdate
+import com.stonefive.chalkak.domain.model.SocialLoginProvider
+import com.stonefive.chalkak.domain.model.SocialLoginResult
+import com.stonefive.chalkak.domain.model.SocialSignUpResult
 import com.stonefive.chalkak.domain.model.TodayPostModerationStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
@@ -28,11 +38,16 @@ import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AiReviewFailure
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
 import com.stonefive.chalkak.domain.repository.AiReviewResponseResult
+import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.BannerRepository
+import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
+import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -585,6 +600,32 @@ class HomeAiReviewTest {
         }
     }
 
+    @Test
+    fun `원격 설정이 만든 뒤에 꺼지면 홈은 AI 리뷰를 요청하지 않는다`() = runTest {
+        // Given Hilt용 생성자로 만든 HomeViewModel, 만들 때 원격 설정 isAiReviewEnabled = true
+        val ai = FakeAiReviewRepository()
+        val appConfig = FakeAppConfigRepository(AppConfig(isAiReviewEnabled = true))
+        val repository = TodayHomeRepository(today = LocalDate.now(ZoneId.of("Asia/Seoul")))
+        val viewModel = HomeViewModel(
+            repository = repository,
+            uploadEntryRepository = repository,
+            authRepository = FakeAuthRepository(),
+            bannerRepository = repository,
+            aiReviewRepository = ai,
+            notificationRepository = FakeNotificationRepository(),
+            appConfigRepository = appConfig,
+            uploadedPhotoRepository = FakeUploadedPostPhotoRepository(),
+        )
+        // When  원격 설정을 false로 바꾼 뒤 홈을 불러온다
+        appConfig.config.value = AppConfig(isAiReviewEnabled = false)
+        viewModel.startPreloading()
+        advanceUntilIdle()
+        viewModel.onResume()
+        runCurrent()
+        // Then  AI 리뷰 조회 호출 0회
+        assertEquals(emptyList<String>(), ai.getPostIds)
+    }
+
     private fun createViewModel(
         ai: FakeAiReviewRepository,
         approved: Boolean = true,
@@ -677,6 +718,73 @@ class HomeAiReviewTest {
             page: Int,
             pageSize: Int,
         ) = HomeResult.Success(BannerPage(1, 1, false, emptyList()))
+    }
+
+    // Hilt용 생성자는 실제 오늘 날짜(KST)를 쓰므로, 그 날짜에 승인된 사진이 있는 홈 저장소
+    private class TodayHomeRepository(
+        private val today: LocalDate,
+        private val base: FakeHomeRepository = FakeHomeRepository(approved = true),
+    ) : PostRepository by base,
+        PhotoUploadEntryRepository by base,
+        BannerRepository by base {
+        override suspend fun getPostCalendar(month: YearMonth) = HomeResult.Success(
+            PostCalendar(month, listOf(PostCalendarItem(POST_ID, today, "thumb", PostStatus.APPROVED))),
+        )
+
+        override suspend fun getTodayPostStatus(): TodayPostStatusResult =
+            TodayPostStatusResult.Success(TodayPostStatus(today, false, null, null))
+    }
+
+    private class FakeAppConfigRepository(initial: AppConfig) : AppConfigRepository {
+        override val config = MutableStateFlow(initial)
+        override val diagnostics = MutableStateFlow(AppConfigDiagnostics())
+
+        override suspend fun refresh() = Unit
+    }
+
+    private class FakeAuthRepository : AuthRepository {
+        override val sessionState = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user"))
+
+        override suspend fun login(
+            provider: SocialLoginProvider,
+            idToken: String,
+            rawNonce: String,
+        ): SocialLoginResult = error("unused")
+
+        override suspend fun completeSocialSignUp(signaturePng: ByteArray): SocialSignUpResult = error("unused")
+
+        override suspend fun continueAsGuest() = Unit
+
+        override suspend fun logout() = Unit
+    }
+
+    private class FakeNotificationRepository : NotificationRepository {
+        override suspend fun getNotifications(
+            page: Int,
+            pageSize: Int,
+        ): NotificationResult<NotificationPage> = error("unused")
+
+        override suspend fun getNotification(notificationId: String): NotificationResult<NotificationDetail> =
+            error("unused")
+
+        override suspend fun getUnreadStatus(): NotificationResult<Boolean> = NotificationResult.Success(false)
+
+        override suspend fun markAsRead(notificationId: String): NotificationResult<Unit> = error("unused")
+
+        override suspend fun markAllAsRead(): NotificationResult<Unit> = error("unused")
+
+        override suspend fun getPushSettings(): NotificationResult<NotificationPushSettings> = error("unused")
+
+        override suspend fun updatePushSettings(settings: NotificationPushSettingsUpdate): NotificationResult<Unit> =
+            error("unused")
+
+        override suspend fun registerCurrentPushDevice(fcmToken: String): NotificationResult<Unit> = error("unused")
+    }
+
+    private class FakeUploadedPostPhotoRepository : UploadedPostPhotoRepository {
+        override fun photoPath(postId: String): String? = null
+
+        override fun clear() = Unit
     }
 
     companion object {

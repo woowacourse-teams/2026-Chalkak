@@ -1,16 +1,16 @@
 package com.stonefive.chalkak.feature.feedback
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.FeedbackInquiryDetail
 import com.stonefive.chalkak.domain.model.FeedbackInquiryException
 import com.stonefive.chalkak.domain.model.FeedbackInquiryFailure
 import com.stonefive.chalkak.domain.repository.FeedbackRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +24,16 @@ import kotlinx.coroutines.launch
  * 결과는 [FeedbackDetailUiState.status]로 내보낸다. 404면 [FeedbackDetailStatus.NotFound],
  * 삭제 204면 [FeedbackDetailStatus.Deleted], 401이면 [FeedbackDetailStatus.ReauthenticationRequired]다.
  */
-class FeedbackDetailViewModel(
-    private val feedbackId: String,
+@HiltViewModel(assistedFactory = FeedbackDetailViewModel.Factory::class)
+class FeedbackDetailViewModel @AssistedInject constructor(
+    @Assisted private val feedbackId: String,
     private val repository: FeedbackRepository,
 ) : ViewModel() {
+    @AssistedFactory
+    interface Factory {
+        fun create(feedbackId: String): FeedbackDetailViewModel
+    }
+
     private val _uiState = MutableStateFlow(FeedbackDetailUiState())
     val uiState: StateFlow<FeedbackDetailUiState> = _uiState.asStateFlow()
 
@@ -83,18 +89,6 @@ class FeedbackDetailViewModel(
     fun onMessageShown(messageId: Long) {
         _uiState.update { state ->
             if (state.pendingMessage?.id == messageId) state.copy(pendingMessage = null) else state
-        }
-    }
-
-    companion object {
-        fun factory(feedbackId: String) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                FeedbackDetailViewModel(
-                    feedbackId = feedbackId,
-                    repository = application.appContainer.feedbackRepository,
-                )
-            }
         }
     }
 }

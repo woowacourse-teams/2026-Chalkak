@@ -7,8 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
 
 @Composable
@@ -16,7 +16,7 @@ fun AuthGateRoute(
     loginRequiredContent: @Composable (Modifier) -> Unit,
     appAccessibleContent: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: AuthGateViewModel = viewModel(factory = AuthGateViewModel.Factory),
+    viewModel: AuthGateViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
