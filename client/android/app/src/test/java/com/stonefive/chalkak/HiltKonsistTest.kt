@@ -13,6 +13,13 @@ class HiltKonsistTest {
             Konsist.scopeFromProject(moduleName = "app", sourceSetName = "debug")
     }
 
+    // 객체를 만드는 쪽은 변형별 소스(release·localRelease)에도 있어서 AppContainer 검사는 모든 변형을 본다.
+    private val allVariantScope by lazy {
+        appScope +
+            Konsist.scopeFromProject(moduleName = "app", sourceSetName = "release") +
+            Konsist.scopeFromProject(moduleName = "app", sourceSetName = "localRelease")
+    }
+
     private val viewModels: List<KoClassDeclaration> by lazy {
         appScope.classes().filter { it.hasParentWithName("ViewModel") }
     }
@@ -35,19 +42,23 @@ class HiltKonsistTest {
     }
 
     @Test
-    fun `앱 코드는 AppContainer에 직접 접근하지 않는다`() {
-        // Given main·debug 소스
+    fun `앱 코드에 AppContainer가 남지 않는다`() {
+        // Given main·debug·release 소스
         // When  아키텍처 검사를 돌린다
-        // Then  appContainer 참조가 Hilt 연결 모듈(di 패키지) 밖에서 0곳
-        val appFiles = appScope.files.filterNot { it.hasPackage("com.stonefive.chalkak.di..") }
+        // Then  `AppContainer` 클래스 0개, `appContainer` 참조 0곳
+        val appFiles = allVariantScope.files
         assertTrue("검사할 소스가 없다", appFiles.isNotEmpty())
 
-        // ChalkakApplication은 appContainer를 선언하고 초기화하는 곳이라 뺀다(삭제는 2/2 이슈).
-        val violations = appFiles
-            .filterNot { it.name == "ChalkakApplication" }
+        val containerClasses = allVariantScope
+            .classes()
+            .filter { it.name == "AppContainer" }
+            .map { it.path }
+        assertTrue("AppContainer 클래스:\n${containerClasses.joinToString("\n")}", containerClasses.isEmpty())
+
+        val references = appFiles
             .filter { APP_CONTAINER_REFERENCE.containsMatchIn(it.text) }
             .map { it.path }
-        assertTrue("di 패키지 밖의 appContainer 참조:\n${violations.joinToString("\n")}", violations.isEmpty())
+        assertTrue("appContainer 참조:\n${references.joinToString("\n")}", references.isEmpty())
     }
 
     @Test

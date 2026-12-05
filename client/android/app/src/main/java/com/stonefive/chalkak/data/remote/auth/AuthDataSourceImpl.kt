@@ -12,8 +12,11 @@ import com.stonefive.chalkak.data.remote.auth.model.response.SocialLoginResponse
 import com.stonefive.chalkak.data.remote.auth.model.response.SocialLoginResponseDto
 import com.stonefive.chalkak.data.remote.auth.model.response.SocialSignUpResponse
 import com.stonefive.chalkak.domain.model.SocialLoginProvider
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class AuthDataSourceImpl(
+@Singleton
+class AuthDataSourceImpl @Inject constructor(
     private val api: AuthApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : AuthDataSource {
