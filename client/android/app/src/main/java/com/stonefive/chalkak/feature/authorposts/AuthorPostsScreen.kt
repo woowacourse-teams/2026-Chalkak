@@ -41,11 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.stonefive.chalkak.core.designsystem.component.empty.ChalkakEmptyPostContent
 import com.stonefive.chalkak.core.designsystem.component.image.sharedAuthorSignature
@@ -68,10 +68,9 @@ fun AuthorPostsRoute(
     onLoginRequired: () -> Unit,
     modifier: Modifier = Modifier,
     removedPostId: String? = null,
-    viewModel: AuthorPostsViewModel = viewModel(
+    viewModel: AuthorPostsViewModel = hiltViewModel<AuthorPostsViewModel, AuthorPostsViewModel.Factory>(
         key = "author-posts-$authorId",
-        factory = AuthorPostsViewModel.factory(authorId),
-    ),
+    ) { factory -> factory.create(authorId) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

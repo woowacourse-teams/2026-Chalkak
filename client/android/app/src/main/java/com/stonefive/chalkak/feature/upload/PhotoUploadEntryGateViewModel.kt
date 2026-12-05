@@ -1,17 +1,16 @@
 package com.stonefive.chalkak.feature.upload
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
 import com.stonefive.chalkak.domain.model.TodayPostStatusResult
 import com.stonefive.chalkak.domain.model.UserSessionState
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
+import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.channels.Channel
@@ -22,11 +21,21 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@HiltViewModel
 class PhotoUploadEntryGateViewModel(
     private val repository: PhotoUploadEntryRepository,
     private val sessionState: StateFlow<UserSessionState>,
     private val launchContext: CoroutineContext = EmptyCoroutineContext,
 ) : ViewModel() {
+    @Inject
+    constructor(
+        repository: PhotoUploadEntryRepository,
+        authRepository: AuthRepository,
+    ) : this(
+        repository = repository,
+        sessionState = authRepository.sessionState,
+    )
+
     private val _uiState = MutableStateFlow(PhotoUploadEntryGateUiState())
     val uiState: StateFlow<PhotoUploadEntryGateUiState> = _uiState.asStateFlow()
 
@@ -102,18 +111,6 @@ class PhotoUploadEntryGateViewModel(
         id = nextMessageId++,
         text = text,
     )
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                PhotoUploadEntryGateViewModel(
-                    repository = application.appContainer.photoUploadEntryRepository,
-                    sessionState = application.appContainer.authRepository.sessionState,
-                )
-            }
-        }
-    }
 }
 
 data class PhotoUploadEntryGateUiState(

@@ -1,22 +1,20 @@
 package com.stonefive.chalkak.feature.developertools
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.stonefive.chalkak.BuildConfig
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.notification.LocalNotificationPublisher
 import com.stonefive.chalkak.core.notification.NotificationPushData
 import com.stonefive.chalkak.domain.developer.DeveloperAuthRepository
 import com.stonefive.chalkak.domain.developer.RefreshTokenRevokeResult
 import com.stonefive.chalkak.domain.model.AppConfigDiagnostics
 import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +56,8 @@ private val kstTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(
 
 private fun formatKstTime(epochSeconds: Long): String = kstTimeFormatter.format(Instant.ofEpochSecond(epochSeconds))
 
-class DeveloperToolsViewModel(
+@HiltViewModel
+class DeveloperToolsViewModel @Inject constructor(
     private val appConfigRepository: AppConfigRepository,
     private val localNotificationPublisher: LocalNotificationPublisher,
     private val developerAuthRepository: DeveloperAuthRepository,
@@ -204,16 +203,5 @@ class DeveloperToolsViewModel(
         private const val ACCESS_TOKEN_EXPIRED = "Access 토큰을 무효 값으로 바꿨어요"
         private const val REFRESH_TOKEN_REVOKED = "Refresh 토큰을 폐기하고 Access 토큰을 무효로 바꿨어요"
         private const val NOT_SIGNED_IN = "로그인한 세션이 없어요"
-
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                DeveloperToolsViewModel(
-                    appConfigRepository = application.appContainer.appConfigRepository,
-                    localNotificationPublisher = application.appContainer.localNotificationPublisher,
-                    developerAuthRepository = application.appContainer.buildVariantServices.developerAuthRepository,
-                )
-            }
-        }
     }
 }

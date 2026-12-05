@@ -1,18 +1,16 @@
 package com.stonefive.chalkak.feature.settings
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.stonefive.chalkak.BuildConfig
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.UserProfileLoadException
 import com.stonefive.chalkak.domain.model.UserProfileLoadFailure
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.UserRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,11 +19,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@HiltViewModel
 class SettingsViewModel(
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
     versionName: String,
 ) : ViewModel() {
+    @Inject
+    constructor(
+        authRepository: AuthRepository,
+        userRepository: UserRepository,
+    ) : this(
+        authRepository = authRepository,
+        userRepository = userRepository,
+        versionName = BuildConfig.VERSION_NAME,
+    )
+
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             isLoading = true,
@@ -167,19 +176,6 @@ class SettingsViewModel(
                         pendingMessage = pendingMessage,
                     )
                 }
-            }
-        }
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                SettingsViewModel(
-                    authRepository = application.appContainer.authRepository,
-                    userRepository = application.appContainer.userRepository,
-                    versionName = BuildConfig.VERSION_NAME,
-                )
             }
         }
     }

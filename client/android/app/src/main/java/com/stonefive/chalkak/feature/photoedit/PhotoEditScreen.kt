@@ -33,8 +33,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.BuildConfig
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
@@ -63,10 +63,9 @@ fun PhotoEditRoute(
     onEditCompleted: (PhotoEdit) -> Unit,
     onEditCanceled: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: PhotoEditViewModel = viewModel(
+    viewModel: PhotoEditViewModel = hiltViewModel<PhotoEditViewModel, PhotoEditViewModel.Factory>(
         key = "photo-edit-$sessionId",
-        factory = PhotoEditViewModel.factory(imageUri, initialEdit),
-    ),
+    ) { factory -> factory.create(imageUri, initialEdit) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnEditCompleted by rememberUpdatedState(onEditCompleted)

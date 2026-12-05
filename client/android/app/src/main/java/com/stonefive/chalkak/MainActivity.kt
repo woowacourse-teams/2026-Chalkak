@@ -14,28 +14,32 @@ import com.stonefive.chalkak.core.analytics.AnalyticsTracker
 import com.stonefive.chalkak.core.appupdate.AppUpdateGateway
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
 import com.stonefive.chalkak.core.notification.NotificationPushData
+import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.core.notification.restoreFrom
 import com.stonefive.chalkak.core.notification.saveTo
+import com.stonefive.chalkak.di.PushDeviceRegistrar
 import com.stonefive.chalkak.feature.home.HomeViewModel
 import com.stonefive.chalkak.feature.versiongate.VersionGateStatus
 import com.stonefive.chalkak.feature.versiongate.VersionGateViewModel
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    private val versionGateViewModel: VersionGateViewModel by viewModels {
-        VersionGateViewModel.Factory
-    }
-    private val homeViewModel: HomeViewModel by viewModels {
-        HomeViewModel.Factory
-    }
+    private val versionGateViewModel: VersionGateViewModel by viewModels()
+    private val homeViewModel: HomeViewModel by viewModels()
 
-    private val appContainer: AppContainer
-        get() = (application as ChalkakApplication).appContainer
+    @Inject
+    lateinit var appUpdateGateway: AppUpdateGateway
 
-    private val appUpdateGateway: AppUpdateGateway
-        get() = appContainer.appUpdateGateway
+    @Inject
+    lateinit var analyticsTracker: AnalyticsTracker
 
-    private val analyticsTracker: AnalyticsTracker
-        get() = appContainer.analyticsTracker
+    @Inject
+    lateinit var pendingNotificationNavigation: PendingNotificationNavigationStore
+
+    @Inject
+    lateinit var pushDeviceRegistrar: PushDeviceRegistrar
 
     // MainActivity는 ComponentActivity를 상속하므로, 해당 Activity 결과 API는 FragmentActivity를 사용하지 않는다.
     @Suppress("InvalidFragmentVersionForActivityResult")
@@ -49,9 +53,9 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            appContainer.pendingNotificationNavigation.startWith(NotificationPushData.from(intent))
+            pendingNotificationNavigation.startWith(NotificationPushData.from(intent))
         } else {
-            appContainer.pendingNotificationNavigation.restoreFrom(savedInstanceState)
+            pendingNotificationNavigation.restoreFrom(savedInstanceState)
         }
         splashScreen.setKeepOnScreenCondition {
             when (versionGateViewModel.uiState.value.status) {
@@ -102,15 +106,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        appContainer.pendingNotificationNavigation.saveTo(outState)
+        pendingNotificationNavigation.saveTo(outState)
     }
 
     override fun onResume() {
         super.onResume()
-        appContainer.syncPushDevice()
+        pushDeviceRegistrar.sync()
     }
 
     private fun enqueueNotificationNavigation(intent: Intent?) {
-        NotificationPushData.from(intent)?.let(appContainer.pendingNotificationNavigation::enqueue)
+        NotificationPushData.from(intent)?.let(pendingNotificationNavigation::enqueue)
     }
 }

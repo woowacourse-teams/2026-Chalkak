@@ -26,11 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.dropUnlessResumed
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -40,7 +40,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.analytics.AnalyticsTracker
 import com.stonefive.chalkak.core.analytics.HomeInteraction
@@ -94,6 +93,7 @@ import com.stonefive.chalkak.feature.upload.PhotoUploadRoute
 import com.stonefive.chalkak.feature.upload.PhotoUploadSuccessContent
 import com.stonefive.chalkak.feature.upload.PhotoUploadSuccessScreen
 import com.stonefive.chalkak.feature.web.WebPageRoute
+import dagger.hilt.android.EntryPointAccessors
 import java.time.LocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -111,11 +111,15 @@ fun ChalkakNavHost(
     val photoTransitionCoordinator = rememberPhotoTransitionCoordinator()
     val bottomBarHostState = remember { ChalkakBottomBarHostState() }
     val context = LocalContext.current
-    val application = context.applicationContext as ChalkakApplication
-    val sessionState by application.appContainer.authRepository.sessionState
+    val dependencies = remember(context) {
+        EntryPointAccessors.fromApplication<ChalkakNavHostEntryPoint>(context.applicationContext)
+    }
+    val authRepository = dependencies.authRepository()
+    val pendingNotificationNavigation = dependencies.pendingNotificationNavigation()
+    val sessionState by authRepository.sessionState
         .collectAsStateWithLifecycle()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
-    val pendingNotificationPush by application.appContainer.pendingNotificationNavigation.pending
+    val pendingNotificationPush by pendingNotificationNavigation.pending
         .collectAsStateWithLifecycle()
     var selectedLegalDocument by remember { mutableStateOf<LegalDocument?>(null) }
     var signaturePreviewPng by rememberSaveable { mutableStateOf<ByteArray?>(null) }
@@ -123,7 +127,7 @@ fun ChalkakNavHost(
     var pendingMessage by remember { mutableStateOf<UiMessage?>(null) }
     var nextMessageId by remember { mutableLongStateOf(0L) }
     val photoUploadEntryGateViewModel: PhotoUploadEntryGateViewModel =
-        viewModel(factory = PhotoUploadEntryGateViewModel.Factory)
+        hiltViewModel()
     val photoUploadEntryGateUiState by photoUploadEntryGateViewModel.uiState
         .collectAsStateWithLifecycle()
     val pushNotificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -157,7 +161,7 @@ fun ChalkakNavHost(
         ReauthenticationNavigator(NavControllerReauthenticationHost(navController, context))
     }
     val currentSessionState: () -> UserSessionState = {
-        application.appContainer.authRepository.sessionState.value
+        authRepository.sessionState.value
     }
     val onReauthenticationRequired: () -> Unit = {
         if (!reauthenticationNavigator.onReauthenticationRequired(currentSessionState())) navigateToLogin()
@@ -248,8 +252,7 @@ fun ChalkakNavHost(
 
         val screen = push.screen
         if (screen != null) {
-            application.appContainer.pendingNotificationNavigation
-                .consume(push)
+            pendingNotificationNavigation.consume(push)
             val target = screenPushTargetOf(screen)
             if (target == null) showToast(INVALID_SCREEN_PUSH_MESSAGE)
             navController.openPushNotificationTarget(target ?: NotificationTarget.NotificationList)
@@ -257,8 +260,7 @@ fun ChalkakNavHost(
         }
 
         if (push.type == TOPIC) {
-            application.appContainer.pendingNotificationNavigation
-                .consume(push)
+            pendingNotificationNavigation.consume(push)
             navController.openPushNotificationTarget(
                 notificationTargetOf(push.type, push.sourceType, push.sourceId, push.notificationId),
             )
@@ -267,24 +269,21 @@ fun ChalkakNavHost(
 
         val notificationId = push.notificationId?.takeIf(String::isNotBlank)
         if (notificationId == null) {
-            application.appContainer.pendingNotificationNavigation
-                .consume(push)
+            pendingNotificationNavigation.consume(push)
             showToast("알림 정보를 확인할 수 없어요.")
             return@LaunchedEffect
         }
 
-        when (val result = application.appContainer.markNotificationRead(notificationId)) {
+        when (val result = dependencies.notificationRepository().markAsRead(notificationId)) {
             is NotificationResult.Success -> {
-                application.appContainer.pendingNotificationNavigation
-                    .consume(push)
+                pendingNotificationNavigation.consume(push)
                 navController.openPushNotificationTarget(
                     notificationTargetOf(push.type, push.sourceType, push.sourceId, notificationId),
                 )
             }
 
             is NotificationResult.Failure -> {
-                application.appContainer.pendingNotificationNavigation
-                    .consume(push)
+                pendingNotificationNavigation.consume(push)
                 val handling = pushReadFailureHandlingOf(
                     type = push.type,
                     sourceType = push.sourceType,
@@ -406,7 +405,7 @@ fun ChalkakNavHost(
             composable<OnboardingSignaturePreview> { backStackEntry ->
                 signaturePreviewPng?.let { signaturePng ->
                     val previewSignUpViewModel = signUpViewModel
-                        ?: viewModel(factory = SignUpViewModel.Factory)
+                        ?: hiltViewModel()
 
                     OnboardingSignaturePreviewRoute(
                         imageModel = R.drawable.preview_photo,
@@ -776,7 +775,7 @@ fun ChalkakNavHost(
             }
 
             composable<Record> { backStackEntry ->
-                val recordViewModel: RecordViewModel = viewModel(factory = RecordViewModel.Factory)
+                val recordViewModel: RecordViewModel = hiltViewModel()
                 val recordUiState by recordViewModel.uiState.collectAsStateWithLifecycle()
                 val recordLifecycleState by backStackEntry.lifecycle.currentStateAsState()
 

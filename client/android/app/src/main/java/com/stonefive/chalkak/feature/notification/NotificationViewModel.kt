@@ -1,17 +1,15 @@
 package com.stonefive.chalkak.feature.notification
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.NotificationFailure
 import com.stonefive.chalkak.domain.model.NotificationItem
 import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.repository.NotificationRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class NotificationViewModel(private val repository: NotificationRepository) : ViewModel() {
+@HiltViewModel
+class NotificationViewModel @Inject constructor(private val repository: NotificationRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(NotificationUiState())
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
     private var nextMessageId = 0L
@@ -221,15 +220,6 @@ class NotificationViewModel(private val repository: NotificationRepository) : Vi
     private fun List<NotificationItemUiState>.readIfMarkedAllSince(generation: Int): List<NotificationItemUiState> {
         if (generation == readAllGeneration) return this
         return map { item -> if (item.isUnread) item.copy(readAt = readAllAt, isUnread = false) else item }
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                NotificationViewModel(application.appContainer.notificationRepository)
-            }
-        }
     }
 }
 

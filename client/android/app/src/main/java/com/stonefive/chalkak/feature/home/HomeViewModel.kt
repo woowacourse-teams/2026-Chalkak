@@ -1,11 +1,7 @@
 package com.stonefive.chalkak.feature.home
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.HomeResult
@@ -18,6 +14,8 @@ import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
 import com.stonefive.chalkak.domain.model.TodayPostStatusResult
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
+import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.BannerRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
@@ -25,9 +23,11 @@ import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import com.stonefive.chalkak.feature.aireview.AiReviewSession
 import com.stonefive.chalkak.feature.aireview.AiReviewUiState
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+@HiltViewModel
 class HomeViewModel(
     private val repository: PostRepository,
     private val uploadEntryRepository: PhotoUploadEntryRepository,
@@ -55,6 +56,28 @@ class HomeViewModel(
     private val isAiReviewEnabled: () -> Boolean = { true },
     private val uploadedPhotoRepository: UploadedPostPhotoRepository? = null,
 ) : ViewModel() {
+    @Inject
+    constructor(
+        repository: PostRepository,
+        uploadEntryRepository: PhotoUploadEntryRepository,
+        authRepository: AuthRepository,
+        bannerRepository: BannerRepository,
+        aiReviewRepository: AiReviewRepository,
+        notificationRepository: NotificationRepository,
+        appConfigRepository: AppConfigRepository,
+        uploadedPhotoRepository: UploadedPostPhotoRepository,
+    ) : this(
+        repository = repository,
+        uploadEntryRepository = uploadEntryRepository,
+        sessionState = authRepository.sessionState,
+        bannerRepository = bannerRepository,
+        aiReviewRepository = aiReviewRepository,
+        notificationRepository = notificationRepository,
+        // 만들 때 값을 붙잡지 않고 부를 때마다 지금 원격 설정을 읽는다.
+        isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
+        uploadedPhotoRepository = uploadedPhotoRepository,
+    )
+
     private val _uiState = MutableStateFlow(HomeUiState(date = dateProvider()))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
@@ -451,23 +474,6 @@ class HomeViewModel(
         internal const val FEEDBACK_POLL_INTERVAL_MS = AiReviewSession.POLL_INTERVAL_MS
         internal const val FEEDBACK_POLL_WINDOW_MS = AiReviewSession.POLL_WINDOW_MS
         private const val BANNER_PAGE_SIZE = 10
-
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                val appConfigRepository = application.appContainer.appConfigRepository
-                HomeViewModel(
-                    repository = application.appContainer.postRepository,
-                    uploadEntryRepository = application.appContainer.photoUploadEntryRepository,
-                    sessionState = application.appContainer.authRepository.sessionState,
-                    bannerRepository = application.appContainer.bannerRepository,
-                    aiReviewRepository = application.appContainer.aiReviewRepository,
-                    notificationRepository = application.appContainer.notificationRepository,
-                    isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
-                    uploadedPhotoRepository = application.appContainer.uploadedPostPhotoRepository,
-                )
-            }
-        }
     }
 }
 

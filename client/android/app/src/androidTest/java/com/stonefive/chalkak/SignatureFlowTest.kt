@@ -15,7 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -51,7 +51,7 @@ class SignatureFlowTest {
         lateinit var navController: NavHostController
 
         composeRule.activity.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             ChalkakTheme {
                 navController = rememberNavController()
