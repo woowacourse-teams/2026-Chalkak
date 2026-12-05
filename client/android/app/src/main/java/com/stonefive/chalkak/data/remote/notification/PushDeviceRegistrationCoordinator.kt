@@ -6,10 +6,13 @@ import com.stonefive.chalkak.data.remote.PushSessionReadiness
 import com.stonefive.chalkak.data.remote.SessionRefreshCoordinator
 import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.repository.NotificationRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class PushDeviceRegistrationCoordinator(
+@Singleton
+class PushDeviceRegistrationCoordinator @Inject constructor(
     private val sessionStore: SessionStore,
     private val sessionRefreshCoordinator: SessionRefreshCoordinator,
     private val notificationRepository: NotificationRepository,

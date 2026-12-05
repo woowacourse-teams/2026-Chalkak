@@ -4,9 +4,12 @@ import com.stonefive.chalkak.domain.model.NotificationPushSettingsUpdate
 import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.repository.LikePushMigrationRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** 좋아요 알림 도입 전 수신 의사를 이어받도록 회원별로 한 번 맞춘다. */
-class LikePushMigrator(
+@Singleton
+class LikePushMigrator @Inject constructor(
     private val notificationRepository: NotificationRepository,
     private val migrationRepository: LikePushMigrationRepository,
 ) {

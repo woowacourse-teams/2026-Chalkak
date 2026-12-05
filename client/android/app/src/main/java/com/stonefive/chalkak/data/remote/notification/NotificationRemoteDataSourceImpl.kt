@@ -8,8 +8,11 @@ import com.stonefive.chalkak.data.remote.notification.model.NotificationPushSett
 import com.stonefive.chalkak.data.remote.notification.model.NotificationPushSettingsResponse
 import com.stonefive.chalkak.data.remote.notification.model.PushDeviceRegistrationRequest
 import com.stonefive.chalkak.data.remote.notification.model.UnreadStatusResponse
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class NotificationRemoteDataSourceImpl(
+@Singleton
+class NotificationRemoteDataSourceImpl @Inject constructor(
     private val api: NotificationApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : NotificationRemoteDataSource {

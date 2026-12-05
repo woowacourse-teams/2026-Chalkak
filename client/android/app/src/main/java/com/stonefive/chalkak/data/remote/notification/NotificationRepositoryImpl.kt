@@ -11,8 +11,12 @@ import com.stonefive.chalkak.domain.model.NotificationPushSettings
 import com.stonefive.chalkak.domain.model.NotificationPushSettingsUpdate
 import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.repository.NotificationRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class NotificationRepositoryImpl(private val remoteDataSource: NotificationRemoteDataSource) : NotificationRepository {
+@Singleton
+class NotificationRepositoryImpl @Inject constructor(private val remoteDataSource: NotificationRemoteDataSource) :
+    NotificationRepository {
     override suspend fun getNotifications(
         page: Int,
         pageSize: Int,
