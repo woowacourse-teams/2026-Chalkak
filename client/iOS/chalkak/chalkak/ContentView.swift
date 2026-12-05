@@ -760,7 +760,14 @@ struct ContentView: View {
     private func handleDeletedPost(_ postID: FeedPost.ID) {
         selectedFeed = nil
         showMessage("게시물이 삭제됐어요")
+        removeDeletedPostFromTabs(postID)
+    }
+
+    /// 지운 게시물을 홈·기록 탭에서 뺀다. 피드에서 내 게시물을 지운 모든 경로(`handleDeletedPost`, `handleDeletedAuthorPost`)가 부른다.
+    /// 홈 맨 위 카드에 지운 게시물이 남으면 홈이 다시 보일 때 그 AI 리뷰를 조회해 404 안내창이 뜬다(근거: 이슈 #1069).
+    private func removeDeletedPostFromTabs(_ postID: FeedPost.ID) {
         recordViewModel.removeDeletedPost(postID)
+        homeViewModel.removeDeletedPost(postID)
     }
 
     private func openAuthorPosts(_ target: AuthorPostsTarget) {
@@ -803,7 +810,7 @@ struct ContentView: View {
             closeNotificationDestination(destination)
         }
         showMessage("게시물이 삭제됐어요")
-        recordViewModel.removeDeletedPost(postID)
+        removeDeletedPostFromTabs(postID)
     }
 
     private func showMain() {
