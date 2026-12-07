@@ -12,3 +12,9 @@
 # 없으면 카카오 토큰이 없을 때 NoSuchFieldException: TokenNotFound로 앱이 종료된다.
 -keep class com.kakao.sdk.**.model.* { <fields>; }
 -keep class * extends com.google.gson.TypeAdapter
+
+# 서버 응답 클래스(@Serializable): Retrofit suspend 함수의 Response<T>에서 T는 제네릭 시그니처에만 남는다.
+# 앱이 응답 본문을 읽지 않으면(예: 문의 보내기 FeedbackSubmissionResponse) R8이 클래스를 지우고 T를 Object로 바꿔,
+# Retrofit이 요청 전에 "Serializer for class 'Any' is not found"로 실패한다.
+# 클래스만 남기면 kotlinx.serialization 자체 규칙이 serializer를 함께 남긴다. 이름은 바뀌어도 된다.
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.stonefive.chalkak.data.remote.**
