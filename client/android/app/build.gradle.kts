@@ -96,7 +96,7 @@ android {
             buildConfigField("String", "KAKAO_NATIVE_APP_KEY", kakaoNativeAppKey.toBuildConfigString())
             manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoNativeAppKey
             optimization {
-                enable = false
+                enable = true
             }
         }
         create("localRelease") {
