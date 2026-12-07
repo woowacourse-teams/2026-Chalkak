@@ -1,12 +1,7 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+# 앱 전용 R8 keep 규칙
+# release 빌드는 R8(optimization.enable)로 코드·리소스를 줄이고 이름을 바꾼다.
+# AGP 기본 규칙과 라이브러리 자체 규칙(Retrofit, kotlinx.serialization, Kakao, Firebase 등)이 이미 들어가므로
+# 여기에는 우리 코드가 리플렉션으로만 찾는 클래스가 생겼을 때 그 클래스만 추가한다.
+# 미리 넓게 keep하면 축소 효과가 줄어든다.
 #
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# 규칙 문법: https://d.android.com/r/tools/r8/keep-rules
