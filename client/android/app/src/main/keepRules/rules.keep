@@ -1,7 +1,14 @@
 # 앱 전용 R8 keep 규칙
 # release 빌드는 R8(optimization.enable)로 코드·리소스를 줄이고 이름을 바꾼다.
-# AGP 기본 규칙과 라이브러리 자체 규칙(Retrofit, kotlinx.serialization, Kakao, Firebase 등)이 이미 들어가므로
-# 여기에는 우리 코드가 리플렉션으로만 찾는 클래스가 생겼을 때 그 클래스만 추가한다.
+# AGP 기본 규칙과 라이브러리 자체 규칙(Retrofit, kotlinx.serialization, Firebase 등)이 이미 들어가므로
+# 여기에는 자체 규칙이 모자란 라이브러리나 우리 코드가 리플렉션으로만 찾는 클래스만 추가한다.
 # 미리 넓게 keep하면 축소 효과가 줄어든다.
 #
 # 규칙 문법: https://d.android.com/r/tools/r8/keep-rules
+
+# Kakao SDK: 자체 규칙이 없어 공식 가이드 규칙을 넣는다.
+# https://developers.kakao.com/docs/latest/ko/android/getting-started#project-pro-guard
+# ClientError가 ClientErrorCause enum 필드를 이름으로 찾고(getField), 응답 모델을 Gson이 필드로 읽는다.
+# 없으면 카카오 토큰이 없을 때 NoSuchFieldException: TokenNotFound로 앱이 종료된다.
+-keep class com.kakao.sdk.**.model.* { <fields>; }
+-keep class * extends com.google.gson.TypeAdapter
