@@ -15,6 +15,7 @@
 		64DDEAB53028544800ECB6E1 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEAB63028544800ECB6E1 /* FirebaseMessaging */; };
 		64DDEAB73028544800ECB6E1 /* Mantis in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEAB93028544800ECB6E1 /* Mantis */; };
 		64DDEABA3028544800ECB6E1 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEABB3028544800ECB6E1 /* FirebaseRemoteConfig */; };
+		64DDEABC3028544800ECB6E1 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +67,7 @@
 				64DDEAB23028544800ECB6E1 /* FirebaseAnalytics in Frameworks */,
 				64DDEAB53028544800ECB6E1 /* FirebaseMessaging in Frameworks */,
 				64DDEABA3028544800ECB6E1 /* FirebaseRemoteConfig in Frameworks */,
+				64DDEABC3028544800ECB6E1 /* FirebaseCrashlytics in Frameworks */,
 				64DDEA9A3028544800ECB6E1 /* GoogleSignIn in Frameworks */,
 				64DDEA9B3028544800ECB6E1 /* KakaoSDKAuth in Frameworks */,
 				64DDEA9C3028544800ECB6E1 /* KakaoSDKUser in Frameworks */,
@@ -121,6 +123,7 @@
 				64DDEA693028544700ECB6E1 /* Sources */,
 				64DDEA6A3028544700ECB6E1 /* Frameworks */,
 				64DDEA6B3028544700ECB6E1 /* Resources */,
+				64DDEABE3028544800ECB6E1 /* Upload Crashlytics dSYM */,
 			);
 			buildRules = (
 			);
@@ -134,6 +137,7 @@
 				64DDEAB43028544800ECB6E1 /* FirebaseAnalytics */,
 				64DDEAB63028544800ECB6E1 /* FirebaseMessaging */,
 				64DDEABB3028544800ECB6E1 /* FirebaseRemoteConfig */,
+				64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */,
 				64DDEAA03028544800ECB6E1 /* GoogleSignIn */,
 				64DDEAA13028544800ECB6E1 /* KakaoSDKAuth */,
 				64DDEAA23028544800ECB6E1 /* KakaoSDKUser */,
@@ -265,6 +269,33 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		64DDEABE3028544800ECB6E1 /* Upload Crashlytics dSYM */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics dSYM";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"${CONFIGURATION}\" = \"Release\" ] || exit 0\n\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		64DDEA693028544700ECB6E1 /* Sources */ = {
@@ -437,6 +468,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
+				CRASHLYTICS_COLLECTION_ENABLED = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "찰캌 (Debug)";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -487,6 +519,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
+				CRASHLYTICS_COLLECTION_ENABLED = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "찰캌";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -746,6 +779,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 64DDEAB33028544800ECB6E1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseRemoteConfig;
+		};
+		64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 64DDEAB33028544800ECB6E1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
