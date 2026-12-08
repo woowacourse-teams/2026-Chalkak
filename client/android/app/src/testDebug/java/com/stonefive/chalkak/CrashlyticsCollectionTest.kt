@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// 단위 테스트는 debug 변형의 병합된 manifest로 앱을 띄운다.
+// debug 변형의 병합된 manifest를 읽는다. release 단위 테스트에서는 값이 true라 testDebug에 둔다(#1099 리뷰).
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class CrashlyticsCollectionTest {
