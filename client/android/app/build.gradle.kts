@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -85,6 +86,7 @@ android {
             buildConfigField("String", "API_BASE_URL", apiBaseUrl.toBuildConfigString())
             buildConfigField("String", "KAKAO_NATIVE_APP_KEY", kakaoNativeAppKey.toBuildConfigString())
             manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoNativeAppKey
+            manifestPlaceholders["CRASHLYTICS_COLLECTION_ENABLED"] = "false"
         }
         release {
             if (hasReleaseSigning) {
@@ -95,14 +97,24 @@ android {
             buildConfigField("String", "API_BASE_URL", apiBaseUrl.toBuildConfigString())
             buildConfigField("String", "KAKAO_NATIVE_APP_KEY", kakaoNativeAppKey.toBuildConfigString())
             manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoNativeAppKey
+            manifestPlaceholders["CRASHLYTICS_COLLECTION_ENABLED"] = "true"
             optimization {
                 enable = true
+            }
+            // Crashlytics 플러그인은 업로드 기본값을 isMinifyEnabled로 정하는데,
+            // optimization { enable = true }에서는 그 값이 false라 mapping 업로드를 직접 켠다.
+            // initWith로 만든 localRelease에는 이 설정이 복사되지 않아 업로드하지 않는다.
+            // 근거: 이슈 #1099
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
+                mappingFileUploadEnabled = true
             }
         }
         create("localRelease") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
             buildConfigField("boolean", "ENABLE_PLAY_APP_UPDATES", "false")
+            // 로컬 확인용 release라 크래시를 수집하지 않는다(release 값을 덮어쓴다).
+            manifestPlaceholders["CRASHLYTICS_COLLECTION_ENABLED"] = "false"
         }
     }
     compileOptions {
@@ -190,6 +202,7 @@ dependencies {
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.config)
+    implementation(libs.firebase.crashlytics)
     implementation(libs.googleid)
     implementation(libs.kakao.user)
     implementation(libs.retrofit)
