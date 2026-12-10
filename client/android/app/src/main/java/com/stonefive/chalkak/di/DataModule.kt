@@ -10,6 +10,8 @@ import com.stonefive.chalkak.core.appupdate.DisabledAppUpdateGateway
 import com.stonefive.chalkak.core.appupdate.PlayAppUpdateGateway
 import com.stonefive.chalkak.core.auth.GoogleIdTokenClient
 import com.stonefive.chalkak.core.auth.KakaoIdTokenClient
+import com.stonefive.chalkak.core.crash.CrashReporter
+import com.stonefive.chalkak.core.crash.FirebaseCrashReporter
 import com.stonefive.chalkak.core.network.AndroidConnectivityObserver
 import com.stonefive.chalkak.core.network.ConnectivityObserver
 import com.stonefive.chalkak.core.notification.LocalNotificationPublisher
@@ -174,6 +176,10 @@ object DataModule {
     @Provides
     @Singleton
     fun analyticsTracker(@ApplicationContext context: Context): AnalyticsTracker = FirebaseAnalyticsTracker(context)
+
+    @Provides
+    @Singleton
+    fun crashReporter(): CrashReporter = FirebaseCrashReporter()
 
     @Provides
     @Singleton

@@ -563,6 +563,8 @@ enum KeychainSessionStore {
         }
 
         clearKeychainCredentials()
+        // 저장 도중 실패하면 이전 자격 증명은 이미 지워졌으므로, 성공·실패 모두 실제로 남은 세션으로 맞춘다(#1104 리뷰).
+        defer { CrashReportContext.updateFromStoredSession() }
         try save(value: userID, account: userIDAccount)
         try save(value: accessToken, account: accessTokenAccount)
         try save(value: String(expiresAt), account: expiresAtAccount)
@@ -584,6 +586,7 @@ enum KeychainSessionStore {
     static func saveGuestAccess() {
         clearKeychainCredentials()
         UserDefaults.standard.set(true, forKey: guestAccessKey)
+        CrashReportContext.update(userID: nil, isGuest: true)
     }
 
     static func accessToken() -> String? {
@@ -620,6 +623,7 @@ enum KeychainSessionStore {
     static func delete() {
         clearKeychainCredentials()
         UserDefaults.standard.removeObject(forKey: guestAccessKey)
+        CrashReportContext.update(userID: nil, isGuest: false)
     }
 
     private static func save(value: String, account: String) throws {
