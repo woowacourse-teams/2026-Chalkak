@@ -569,6 +569,7 @@ enum KeychainSessionStore {
         try save(value: refreshToken, account: refreshTokenAccount)
         try save(value: String(refreshTokenExpiresAt), account: refreshTokenExpiresAtAccount)
         UserDefaults.standard.removeObject(forKey: guestAccessKey)
+        CrashReportContext.update(userID: userID, isGuest: false)
     }
 
     fileprivate static func save(credentials: LoginCredentials) throws {
@@ -584,6 +585,7 @@ enum KeychainSessionStore {
     static func saveGuestAccess() {
         clearKeychainCredentials()
         UserDefaults.standard.set(true, forKey: guestAccessKey)
+        CrashReportContext.update(userID: nil, isGuest: true)
     }
 
     static func accessToken() -> String? {
@@ -620,6 +622,7 @@ enum KeychainSessionStore {
     static func delete() {
         clearKeychainCredentials()
         UserDefaults.standard.removeObject(forKey: guestAccessKey)
+        CrashReportContext.update(userID: nil, isGuest: false)
     }
 
     private static func save(value: String, account: String) throws {
