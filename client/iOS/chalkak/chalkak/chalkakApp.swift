@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             withIdentifiers: ["daily-topic-reminder"]
         )
         FirebaseApp.configure()
+        CrashReportContext.updateFromStoredSession()
         AppRemoteConfig.shared.start()
         UNUserNotificationCenter.current().delegate = self
         Messaging.messaging().delegate = self
