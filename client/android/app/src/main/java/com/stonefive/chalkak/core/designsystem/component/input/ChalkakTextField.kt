@@ -1,6 +1,5 @@
 package com.stonefive.chalkak.core.designsystem.component.input
 
-import android.icu.text.BreakIterator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,8 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,10 +46,16 @@ enum class ChalkakTextLengthMetric {
     CODE_POINTS,
 }
 
+/**
+ * 찰칵 입력 칸. 글의 원본은 [state] 하나이며 키보드 입력이 바로 반영된다(값을 위로 올렸다 다시 받지 않는다).
+ *
+ * - [maxLength]가 있으면 [lengthMetric] 단위로 그 수까지만 받는다. 넘는 입력은 넘는 부분만 잘린다([ChalkakMaxLengthTransformation]).
+ * - [inputTransformation]은 칸마다 다른 입력 규칙(예: 줄바꿈 지우기)이다. 글자 수 제한보다 먼저 적용한다.
+ * - [singleLine]이면 한 줄, 아니면 [minLines]–[maxLines]줄 높이다.
+ */
 @Composable
 fun ChalkakTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier,
     placeholder: String = "",
     enabled: Boolean = true,
@@ -58,14 +67,14 @@ fun ChalkakTextField(
     maxLength: Int? = null,
     lengthMetric: ChalkakTextLengthMetric = ChalkakTextLengthMetric.CHARACTERS,
     showCharacterCount: Boolean = maxLength != null,
+    inputTransformation: InputTransformation? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     prefix: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val characterCount = remember(value, lengthMetric) { value.length(lengthMetric) }
+    val text = state.text
+    val characterCount = remember(text, lengthMetric) { text.toString().length(lengthMetric) }
     val resolvedTextStyle = (textStyle ?: ChalkakTheme.typography.body).copy(
         color = if (enabled) {
             ChalkakTheme.colors.textPrimary
@@ -78,14 +87,17 @@ fun ChalkakTextField(
     } else {
         ChalkakTheme.colors.border
     }
+    val resolvedInputTransformation = remember(inputTransformation, maxLength, lengthMetric) {
+        val lengthLimit = maxLength?.let { ChalkakMaxLengthTransformation(it, lengthMetric) }
+        when {
+            inputTransformation == null -> lengthLimit
+            lengthLimit == null -> inputTransformation
+            else -> inputTransformation.then(lengthLimit)
+        }
+    }
 
     BasicTextField(
-        value = value,
-        onValueChange = { changedValue ->
-            onValueChange(
-                maxLength?.let { changedValue.limited(it, lengthMetric) } ?: changedValue,
-            )
-        },
+        state = state,
         modifier = modifier
             .background(
                 color = ChalkakTheme.colors.inputBackground,
@@ -97,74 +109,148 @@ fun ChalkakTextField(
             ).padding(16.dp),
         enabled = enabled,
         readOnly = readOnly,
+        inputTransformation = resolvedInputTransformation,
         textStyle = resolvedTextStyle,
         keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        visualTransformation = visualTransformation,
+        lineLimits = if (singleLine) {
+            TextFieldLineLimits.SingleLine
+        } else {
+            TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines)
+        },
         interactionSource = interactionSource,
         cursorBrush = SolidColor(ChalkakTheme.colors.inputCursor),
-        decorationBox = { innerTextField ->
-            val textArea: @Composable (Modifier) -> Unit = { areaModifier ->
-                Box(modifier = areaModifier) {
-                    if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        Text(
-                            text = placeholder,
-                            color = ChalkakTheme.colors.textInactive,
-                            style = resolvedTextStyle,
-                            maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    innerTextField()
-                }
-            }
-            val inputContent: @Composable (Modifier) -> Unit = { inputModifier ->
-                if (prefix == null) {
-                    textArea(inputModifier)
-                } else {
-                    // 입력값에 들어가지 않는 고정 글자(예: 인스타그램 ID 앞의 "@")를 입력 앞에 둔다.
-                    Row(modifier = inputModifier) {
-                        Text(
-                            text = prefix,
-                            color = ChalkakTheme.colors.textMuted,
-                            style = resolvedTextStyle,
-                            maxLines = 1,
-                        )
-                        textArea(Modifier.weight(1f))
-                    }
-                }
-            }
-            val counter: @Composable (Modifier) -> Unit = { counterModifier ->
-                if (showCharacterCount && maxLength != null) {
-                    Text(
-                        text = "$characterCount / $maxLength",
-                        modifier = counterModifier,
-                        color = ChalkakTheme.colors.textInactive,
-                        style = ChalkakTheme.typography.subheadline,
-                    )
-                }
-            }
-
-            if (singleLine) {
-                // 한 줄 입력은 글자 수를 같은 줄 오른쪽에 두어 한 줄 높이를 유지한다.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    inputContent(Modifier.weight(1f))
-                    Spacer(modifier = Modifier.width(ChalkakTheme.spacing.sm))
-                    counter(Modifier)
-                }
-            } else {
-                Box {
-                    inputContent(
-                        if (showCharacterCount) Modifier.padding(bottom = 24.dp) else Modifier,
-                    )
-                    counter(Modifier.align(Alignment.BottomEnd))
-                }
-            }
+        decorator = { innerTextField ->
+            ChalkakTextFieldDecoration(
+                isEmpty = text.isEmpty(),
+                placeholder = placeholder,
+                textStyle = resolvedTextStyle,
+                singleLine = singleLine,
+                prefix = prefix,
+                counterText = if (showCharacterCount && maxLength != null) "$characterCount / $maxLength" else null,
+                innerTextField = innerTextField,
+            )
         },
     )
+}
+
+/** 입력 칸의 placeholder, 앞글자([prefix]), 글자 수 카운터 배치. */
+@Composable
+private fun ChalkakTextFieldDecoration(
+    isEmpty: Boolean,
+    placeholder: String,
+    textStyle: TextStyle,
+    singleLine: Boolean,
+    prefix: String?,
+    counterText: String?,
+    innerTextField: @Composable () -> Unit,
+) {
+    val textArea: @Composable (Modifier) -> Unit = { areaModifier ->
+        Box(modifier = areaModifier) {
+            if (isEmpty && placeholder.isNotEmpty()) {
+                Text(
+                    text = placeholder,
+                    color = ChalkakTheme.colors.textInactive,
+                    style = textStyle,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            innerTextField()
+        }
+    }
+    val inputContent: @Composable (Modifier) -> Unit = { inputModifier ->
+        if (prefix == null) {
+            textArea(inputModifier)
+        } else {
+            // 입력값에 들어가지 않는 고정 글자(예: 인스타그램 ID 앞의 "@")를 입력 앞에 둔다.
+            Row(modifier = inputModifier) {
+                Text(
+                    text = prefix,
+                    color = ChalkakTheme.colors.textMuted,
+                    style = textStyle,
+                    maxLines = 1,
+                )
+                textArea(Modifier.weight(1f))
+            }
+        }
+    }
+    val counter: @Composable (Modifier) -> Unit = { counterModifier ->
+        if (counterText != null) {
+            Text(
+                text = counterText,
+                modifier = counterModifier,
+                color = ChalkakTheme.colors.textInactive,
+                style = ChalkakTheme.typography.subheadline,
+            )
+        }
+    }
+
+    if (singleLine) {
+        // 한 줄 입력은 글자 수를 같은 줄 오른쪽에 두어 한 줄 높이를 유지한다.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            inputContent(Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(ChalkakTheme.spacing.sm))
+            counter(Modifier)
+        }
+    } else {
+        Box {
+            inputContent(
+                if (counterText != null) Modifier.padding(bottom = 24.dp) else Modifier,
+            )
+            counter(Modifier.align(Alignment.BottomEnd))
+        }
+    }
+}
+
+/**
+ * 칸에 [maxLength]개([metric] 단위)까지만 받는 입력 규칙. 넘으면 이번에 들어온 글에서 넘는 부분만 뺀다.
+ *
+ * 기본 `InputTransformation.maxLength()`는 UTF-16 단위로 세어 이모지를 여러 글자로 보므로 쓰지 않는다.
+ * 키보드가 조합 중인 글(한글 등)도 반영되기 전에 여기를 거치므로, 바깥에서 값을 덮어쓸 때처럼 조합이 깨지지 않는다.
+ * 예: 5글자 칸의 "찰칵사진"에 "입니다"를 붙여넣으면 "찰칵사진입".
+ */
+internal data class ChalkakMaxLengthTransformation(
+    val maxLength: Int,
+    val metric: ChalkakTextLengthMetric,
+) : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val text = asCharSequence().toString()
+        if (text.length(metric) <= maxLength) return
+        val original = originalText.toString()
+        // 지우기처럼 길이를 늘리지 않는 고침은 받는다(처음부터 넘는 글이 들어 있어도 지울 수 있게).
+        if (text.length(metric) <= original.length(metric)) return
+
+        // 이번에 들어온 글 = 고치기 전과 앞·뒤가 같은 부분을 뺀 가운데.
+        val (start, end) = changedRange(original, text)
+        val rest = text.removeRange(start, end)
+        val room = (maxLength - rest.length(metric)).coerceAtLeast(0)
+        replace(start, end, text.substring(start, end).limited(room, metric))
+        // 앞뒤 글과 붙어 한 글자가 되는 경우(국기 등)까지 맞추기 위해 한 번 더 본다.
+        val limited = asCharSequence().toString()
+        if (limited.length(metric) > maxLength) {
+            replace(0, length, limited.limited(maxLength, metric))
+        }
+    }
+}
+
+/** [original]에서 [changed]로 바뀐 구간 [start, end)을 [changed] 기준으로 돌려준다. surrogate 쌍은 가르지 않는다. */
+private fun changedRange(
+    original: String,
+    changed: String,
+): Pair<Int, Int> {
+    var start = 0
+    val maxStart = minOf(original.length, changed.length)
+    while (start < maxStart && original[start] == changed[start]) start++
+    if (start > 0 && Character.isHighSurrogate(changed[start - 1])) start--
+
+    var end = changed.length
+    var originalEnd = original.length
+    while (end > start && originalEnd > start && changed[end - 1] == original[originalEnd - 1]) {
+        end--
+        originalEnd--
+    }
+    if (end < changed.length && Character.isLowSurrogate(changed[end])) end++
+    return start to end
 }
 
 internal fun String.length(metric: ChalkakTextLengthMetric): Int = when (metric) {
@@ -201,13 +287,14 @@ private fun String.takeCodePoints(count: Int): String {
     return substring(0, start)
 }
 
+// 글자(grapheme) 나누기는 JVM 단위 테스트에서도 쓸 수 있도록 java.text 구현을 쓴다. 기기에서는 ICU 기반으로 동작한다.
 private fun String.graphemeCount(): Int {
-    val iterator = BreakIterator.getCharacterInstance().apply {
+    val iterator = java.text.BreakIterator.getCharacterInstance().apply {
         setText(this@graphemeCount)
     }
     var count = 0
 
-    while (iterator.next() != BreakIterator.DONE) {
+    while (iterator.next() != java.text.BreakIterator.DONE) {
         count++
     }
 
@@ -217,14 +304,14 @@ private fun String.graphemeCount(): Int {
 private fun String.takeGraphemes(count: Int): String {
     if (count == 0 || isEmpty()) return ""
 
-    val iterator = BreakIterator.getCharacterInstance().apply {
+    val iterator = java.text.BreakIterator.getCharacterInstance().apply {
         setText(this@takeGraphemes)
     }
     var endIndex = iterator.first()
 
     repeat(count) {
         val nextIndex = iterator.next()
-        if (nextIndex == BreakIterator.DONE) return this
+        if (nextIndex == java.text.BreakIterator.DONE) return this
         endIndex = nextIndex
     }
 
@@ -236,14 +323,42 @@ private fun String.takeGraphemes(count: Int): String {
 private fun ChalkakTextFieldPreview() {
     ChalkakTheme {
         ChalkakTextField(
-            value = "",
-            onValueChange = {},
+            state = rememberTextFieldState(),
             modifier = Modifier.size(
                 width = 320.dp,
                 height = 148.dp,
             ),
             placeholder = "한 줄은 선택이에요.",
             maxLength = 50,
+        )
+    }
+}
+
+@Preview(name = "한 줄 앞글자 카운터", showBackground = true)
+@Composable
+private fun ChalkakTextFieldSingleLinePreview() {
+    ChalkakTheme {
+        ChalkakTextField(
+            state = rememberTextFieldState("chalkak.daily"),
+            modifier = Modifier.width(320.dp),
+            placeholder = "인스타그램 ID",
+            singleLine = true,
+            maxLength = 30,
+            prefix = "@",
+        )
+    }
+}
+
+@Preview(name = "비활성", showBackground = true)
+@Composable
+private fun ChalkakTextFieldDisabledPreview() {
+    ChalkakTheme {
+        ChalkakTextField(
+            state = rememberTextFieldState("전시 중에는 고칠 수 없어요"),
+            modifier = Modifier.width(320.dp),
+            enabled = false,
+            minLines = 3,
+            maxLength = 150,
         )
     }
 }

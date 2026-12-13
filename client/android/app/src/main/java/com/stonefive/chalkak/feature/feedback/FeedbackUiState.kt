@@ -5,16 +5,21 @@ import com.stonefive.chalkak.core.ui.UiMessage
 /** 문의 내용 최대 길이. 서버와 같이 Unicode code point로 센다(이모지 1개 = 1자). */
 const val FEEDBACK_MAX_CONTENT_LENGTH = 1_000
 
+/**
+ * 피드백 화면 상태. 입력한 글은 [FeedbackViewModel.contentState]에 있고, 여기에는 글에서 계산한 [hasValidContent]만 둔다.
+ */
 data class FeedbackUiState(
-    val content: String = "",
+    val hasValidContent: Boolean = false,
     val isSubmitting: Boolean = false,
     val pendingMessage: UiMessage? = null,
 ) {
-    private val normalizedContent: String
-        get() = content.trim()
-
     val canSubmit: Boolean
-        get() = !isSubmitting &&
-            normalizedContent.isNotEmpty() &&
-            normalizedContent.codePointCount(0, normalizedContent.length) <= FEEDBACK_MAX_CONTENT_LENGTH
+        get() = !isSubmitting && hasValidContent
+}
+
+/** 앞뒤 공백을 뺀 내용이 1자 이상 [FEEDBACK_MAX_CONTENT_LENGTH]자(code point) 이하면 보낼 수 있다. */
+internal fun String.isValidFeedbackContent(): Boolean {
+    val normalized = trim()
+    return normalized.isNotEmpty() &&
+        normalized.codePointCount(0, normalized.length) <= FEEDBACK_MAX_CONTENT_LENGTH
 }

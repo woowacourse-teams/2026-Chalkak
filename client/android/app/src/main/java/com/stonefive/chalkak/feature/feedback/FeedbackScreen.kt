@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -60,7 +62,7 @@ fun FeedbackRoute(
 
     FeedbackScreen(
         uiState = uiState,
-        onContentChange = viewModel::updateContent,
+        contentState = viewModel.contentState,
         onBackClick = onBack,
         onSubmitClick = viewModel::submit,
         modifier = modifier,
@@ -70,7 +72,7 @@ fun FeedbackRoute(
 @Composable
 fun FeedbackScreen(
     uiState: FeedbackUiState,
-    onContentChange: (String) -> Unit,
+    contentState: TextFieldState,
     onBackClick: () -> Unit,
     onSubmitClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,8 +141,7 @@ fun FeedbackScreen(
                 Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
 
                 ChalkakTextField(
-                    value = uiState.content,
-                    onValueChange = onContentChange,
+                    state = contentState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = InputMinHeight)
@@ -193,7 +194,7 @@ private fun FeedbackScreenEmptyPreview() {
     ChalkakTheme {
         FeedbackScreen(
             uiState = FeedbackUiState(),
-            onContentChange = {},
+            contentState = rememberTextFieldState(),
             onBackClick = {},
             onSubmitClick = {},
         )
@@ -205,8 +206,8 @@ private fun FeedbackScreenEmptyPreview() {
 private fun FeedbackScreenFilledPreview() {
     ChalkakTheme {
         FeedbackScreen(
-            uiState = FeedbackUiState(content = "사진 업로드 후 화면이 멈춰요."),
-            onContentChange = {},
+            uiState = FeedbackUiState(hasValidContent = true),
+            contentState = rememberTextFieldState("사진 업로드 후 화면이 멈춰요."),
             onBackClick = {},
             onSubmitClick = {},
         )

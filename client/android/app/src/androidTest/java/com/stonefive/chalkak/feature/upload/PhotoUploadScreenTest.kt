@@ -2,7 +2,9 @@ package com.stonefive.chalkak.feature.upload
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -38,7 +40,6 @@ class PhotoUploadScreenTest {
         val state = mutableStateOf(
             PhotoUploadUiState(
                 selectedImage = PREVIEW_PHOTO_URI,
-                caption = "작품 제목",
                 showsDiscardConfirmation = true,
             ),
         )
@@ -47,6 +48,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = state.value,
+                    captionState = remember { TextFieldState("작품 제목") },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                     onDiscardConfirmed = { confirmed = true },
                     onDiscardDismissed = { state.value = state.value.copy(showsDiscardConfirmation = false) },
@@ -68,7 +72,13 @@ class PhotoUploadScreenTest {
         val actions = mutableListOf<PhotoUploadUiAction>()
         composeRule.setContent {
             ChalkakTheme {
-                PhotoUploadScreen(uiState = PhotoUploadUiState(), onAction = actions::add)
+                PhotoUploadScreen(
+                    uiState = PhotoUploadUiState(),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
+                    onAction = actions::add,
+                )
             }
         }
 
@@ -84,6 +94,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(selectedImage = PREVIEW_PHOTO_URI),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = actions::add,
                 )
             }
@@ -103,6 +116,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }
@@ -126,6 +142,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(topicTitle = "틈"),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }
@@ -147,6 +166,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = actions::add,
                 )
             }
@@ -167,6 +189,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(isCameraAvailable = false),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }
@@ -188,6 +213,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(selectedImage = PREVIEW_PHOTO_URI),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = actions::add,
                 )
             }
@@ -207,6 +235,9 @@ class PhotoUploadScreenTest {
                         selectedImage = PREVIEW_PHOTO_URI,
                         isSubmitting = true,
                     ),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }
@@ -226,6 +257,9 @@ class PhotoUploadScreenTest {
                     uiState = PhotoUploadUiState(
                         selectedImage = PREVIEW_PHOTO_URI,
                     ),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }
@@ -242,6 +276,9 @@ class PhotoUploadScreenTest {
                 Box(modifier = Modifier.size(width = 390.dp, height = 400.dp)) {
                     PhotoUploadScreen(
                         uiState = PhotoUploadUiState(selectedImage = PREVIEW_PHOTO_URI),
+                        captionState = remember { TextFieldState() },
+                        descriptionState = remember { TextFieldState() },
+                        instagramIdState = remember { TextFieldState() },
                         onAction = {},
                     )
                 }
@@ -262,6 +299,9 @@ class PhotoUploadScreenTest {
             ChalkakTheme {
                 PhotoUploadScreen(
                     uiState = PhotoUploadUiState(),
+                    captionState = remember { TextFieldState() },
+                    descriptionState = remember { TextFieldState() },
+                    instagramIdState = remember { TextFieldState() },
                     onAction = {},
                 )
             }

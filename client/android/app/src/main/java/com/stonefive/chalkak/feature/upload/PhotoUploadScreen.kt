@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -132,6 +134,9 @@ fun PhotoUploadRoute(
         uiState = uiState.copy(
             isCameraAvailable = photoPickerState.isCameraAvailable,
         ),
+        captionState = viewModel.captionState,
+        descriptionState = viewModel.descriptionState,
+        instagramIdState = viewModel.instagramIdState,
         onAction = viewModel::onAction,
         onRetryTopicLoad = viewModel::retryTopicLoad,
         onPhotoClick = viewModel::onPhotoClick,
@@ -160,6 +165,9 @@ private class PhotoPickerState(
 @Composable
 fun PhotoUploadScreen(
     uiState: PhotoUploadUiState,
+    captionState: TextFieldState,
+    descriptionState: TextFieldState,
+    instagramIdState: TextFieldState,
     onAction: (PhotoUploadUiAction) -> Unit,
     modifier: Modifier = Modifier,
     onRetryTopicLoad: () -> Unit = {},
@@ -283,8 +291,7 @@ fun PhotoUploadScreen(
                     PhotoUploadSectionLabel(text = "제목")
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
                     ChalkakTextField(
-                        value = uiState.caption,
-                        onValueChange = { onAction(PhotoUploadUiAction.CaptionChanged(it)) },
+                        state = captionState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isCaptionFocused = it.isFocused }
@@ -294,6 +301,7 @@ fun PhotoUploadScreen(
                         textStyle = ChalkakTheme.typography.subheadline,
                         singleLine = true,
                         maxLength = CAPTION_MAX_LENGTH,
+                        inputTransformation = PhotoUploadCaptionInputTransformation,
                     )
 
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.lg))
@@ -301,8 +309,7 @@ fun PhotoUploadScreen(
                     PhotoUploadSectionLabel(text = "이야기")
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
                     ChalkakTextField(
-                        value = uiState.description,
-                        onValueChange = { onAction(PhotoUploadUiAction.DescriptionChanged(it)) },
+                        state = descriptionState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isDescriptionFocused = it.isFocused }
@@ -321,8 +328,8 @@ fun PhotoUploadScreen(
 
                     InstagramConsentSection(
                         state = uiState.instagramConsent,
+                        instagramIdState = instagramIdState,
                         onAgreedChange = { onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(it)) },
-                        onInstagramIdChange = { onAction(PhotoUploadUiAction.InstagramIdChanged(it)) },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !uiState.isSubmitting,
                         onInstagramIdFocusChange = { isInstagramIdFocused = it },
@@ -522,6 +529,9 @@ private fun PhotoUploadScreenEmptyPreview() {
     ChalkakTheme {
         PhotoUploadScreen(
             uiState = PhotoUploadUiState(),
+            captionState = rememberTextFieldState(),
+            descriptionState = rememberTextFieldState(),
+            instagramIdState = rememberTextFieldState(),
             onAction = {},
         )
     }
@@ -538,9 +548,10 @@ private fun PhotoUploadScreenSelectedPreview() {
         PhotoUploadScreen(
             uiState = PhotoUploadUiState(
                 selectedImage = drawableResourceUrl(R.drawable.preview_photo),
-                caption = "전선 사이로 빠져나온 하늘",
-                description = "퇴근길에 만난 노을을 담았어요.",
             ),
+            captionState = rememberTextFieldState("전선 사이로 빠져나온 하늘"),
+            descriptionState = rememberTextFieldState("퇴근길에 만난 노을을 담았어요."),
+            instagramIdState = rememberTextFieldState(),
             onAction = {},
         )
     }

@@ -2,6 +2,7 @@ package com.stonefive.chalkak.feature.feedback
 
 import androidx.lifecycle.SavedStateHandle
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.FeedbackInquiryDetail
 import com.stonefive.chalkak.domain.model.FeedbackInquiryPage
@@ -29,12 +30,59 @@ class FeedbackViewModelTest {
     private val feedbackRepository = FakeFeedbackRepository()
 
     @Test
+    fun `피드백 내용을 입력하면 제출할 수 있고 앞뒤 공백을 뺀 내용이 전송된다`() = runTest {
+        // Given 피드백 화면의 빈 내용 칸 (제출 불가)
+        // When  "  사진이 안 올라가요  "를 입력하고 제출한다
+        // Then  제출 가능이 true가 되고, 저장소에 "사진이 안 올라가요"가 전송된다
+        val viewModel = createViewModel()
+        assertFalse(viewModel.uiState.value.canSubmit)
+
+        viewModel.contentState.input("  사진이 안 올라가요  ")
+        val canSubmit = viewModel.uiState.value.canSubmit
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertTrue(canSubmit)
+        assertEquals("사진이 안 올라가요", feedbackRepository.submittedContent)
+    }
+
+    @Test
+    fun `피드백 내용이 공백뿐이면 제출할 수 없다`() = runTest {
+        // Given 피드백 화면
+        // When  "   "를 입력한다
+        // Then  제출 가능이 false
+        val viewModel = createViewModel()
+
+        viewModel.contentState.input("   ")
+
+        assertFalse(viewModel.uiState.value.canSubmit)
+    }
+
+    @Test
+    fun `입력한 텍스트는 화면이 다시 만들어져도 복원된다`() = runTest {
+        // Given 피드백 "버그 제보"를 입력한 SavedStateHandle
+        // When  같은 SavedStateHandle로 ViewModel을 다시 만든다
+        // Then  칸의 텍스트가 입력한 값 그대로
+        val handle = SavedStateHandle()
+        val original = FeedbackViewModel(feedbackRepository, handle)
+        original.contentState.input("버그 제보")
+
+        val restored = FeedbackViewModel(feedbackRepository, handle)
+
+        assertEquals(
+            "버그 제보",
+            restored.contentState.text
+                .toString(),
+        )
+    }
+
+    @Test
     fun `내용이 비어 있으면 보내기를 할 수 없다`() = runTest {
         val viewModel = createViewModel()
 
         assertFalse(viewModel.uiState.value.canSubmit)
 
-        viewModel.updateContent("   ")
+        viewModel.contentState.input("   ")
 
         assertFalse(viewModel.uiState.value.canSubmit)
     }
@@ -43,7 +91,7 @@ class FeedbackViewModelTest {
     fun `내용이 있으면 보내기를 할 수 있다`() = runTest {
         val viewModel = createViewModel()
 
-        viewModel.updateContent("피드백 내용")
+        viewModel.contentState.input("피드백 내용")
 
         assertTrue(viewModel.uiState.value.canSubmit)
     }
@@ -54,7 +102,7 @@ class FeedbackViewModelTest {
         val events = mutableListOf<FeedbackUiEvent>()
         val collectJob = launch { viewModel.uiEvent.collect(events::add) }
 
-        viewModel.updateContent("좋은 서비스예요")
+        viewModel.contentState.input("좋은 서비스예요")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -69,7 +117,7 @@ class FeedbackViewModelTest {
     fun `제출 내용은 공백을 제거해서 전달한다`() = runTest {
         val viewModel = createViewModel()
 
-        viewModel.updateContent("  의견입니다  ")
+        viewModel.contentState.input("  의견입니다  ")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -83,7 +131,7 @@ class FeedbackViewModelTest {
         val events = mutableListOf<FeedbackUiEvent>()
         val collectJob = launch { viewModel.uiEvent.collect(events::add) }
 
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -98,7 +146,7 @@ class FeedbackViewModelTest {
         feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.INVALID_CONTENT)
         val viewModel = createViewModel()
 
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -113,7 +161,7 @@ class FeedbackViewModelTest {
         feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.NETWORK)
         val viewModel = createViewModel()
 
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -128,7 +176,7 @@ class FeedbackViewModelTest {
         feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.NETWORK)
         val viewModel = createViewModel()
 
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -145,7 +193,11 @@ class FeedbackViewModelTest {
         val restored = FeedbackViewModel(feedbackRepository, handle)
         advanceUntilIdle()
 
-        assertEquals("  작성 중인 본문  ", restored.uiState.value.content)
+        assertEquals(
+            "  작성 중인 본문  ",
+            restored.contentState.text
+                .toString(),
+        )
         assertFalse(restored.uiState.value.isSubmitting)
         assertNull(feedbackRepository.submittedContent)
     }
@@ -154,13 +206,17 @@ class FeedbackViewModelTest {
     fun `변경한 본문을 저장하고 새 ViewModel에서 복원한다`() {
         val handle = SavedStateHandle()
         val original = FeedbackViewModel(feedbackRepository, handle)
-        original.updateContent("작성 중인 피드백")
+        original.contentState.input("작성 중인 피드백")
 
         val restoredHandle = SavedStateHandle(mapOf("feedback_content" to handle.get<String>("feedback_content")))
         val restored = FeedbackViewModel(feedbackRepository, restoredHandle)
 
-        assertEquals("작성 중인 피드백", restored.uiState.value.content)
-        original.updateContent("")
+        assertEquals(
+            "작성 중인 피드백",
+            restored.contentState.text
+                .toString(),
+        )
+        original.contentState.input("")
         assertEquals("", handle.get<String>("feedback_content"))
     }
 
@@ -170,7 +226,7 @@ class FeedbackViewModelTest {
         val submitGate = CompletableDeferred<Unit>()
         feedbackRepository.submitGate = submitGate
         val viewModel = createViewModel()
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
@@ -189,7 +245,7 @@ class FeedbackViewModelTest {
         // Given  제출이 네트워크 오류(타임아웃 포함)
         feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.NETWORK)
         val viewModel = createViewModel()
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
 
         // When   보낸다
         viewModel.submit()
@@ -228,7 +284,7 @@ class FeedbackViewModelTest {
             )
         }
         val viewModel = FeedbackViewModel(feedbackRepository = repository)
-        viewModel.updateContent("피드백")
+        viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
         return (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text
@@ -243,8 +299,8 @@ class FeedbackViewModelTest {
         val overLimitViewModel = createViewModel()
 
         // When   보내기 가능 여부를 묻고 제출한다
-        viewModel.updateContent(thousandEmoji)
-        overLimitViewModel.updateContent(overLimitEmoji)
+        viewModel.contentState.input(thousandEmoji)
+        overLimitViewModel.contentState.input(overLimitEmoji)
         val canSubmitThousand = viewModel.uiState.value.canSubmit
         val canSubmitOverLimit = overLimitViewModel.uiState.value.canSubmit
         viewModel.submit()

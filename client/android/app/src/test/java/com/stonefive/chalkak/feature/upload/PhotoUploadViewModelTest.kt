@@ -2,6 +2,9 @@ package com.stonefive.chalkak.feature.upload
 
 import androidx.lifecycle.SavedStateHandle
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.designsystem.component.input.ChalkakMaxLengthTransformation
+import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextLengthMetric
+import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.InstagramConsent
 import com.stonefive.chalkak.domain.model.PostCreation
@@ -20,6 +23,8 @@ import com.stonefive.chalkak.domain.model.photoedit.PhotoAdjustments
 import com.stonefive.chalkak.domain.model.photoedit.PhotoEdit
 import com.stonefive.chalkak.domain.model.photoedit.PhotoFilter
 import com.stonefive.chalkak.domain.repository.PostCreationRepository
+import com.stonefive.chalkak.feature.instagramconsent.INSTAGRAM_ID_MAX_LENGTH
+import com.stonefive.chalkak.feature.instagramconsent.INVALID_INSTAGRAM_ID_MESSAGE
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +47,137 @@ class PhotoUploadViewModelTest {
     private val postCreationRepository = FakePostCreationRepository()
     private val uploadTopicDate = LocalDate.of(2026, 8, 29)
     private val viewModel by lazy { PhotoUploadViewModel(postCreationRepository, uploadTopicDate) }
+
+    @Test
+    fun `업로드 제목에 붙여넣은 줄바꿈은 지운다`() {
+        // Given 업로드 화면의 빈 제목 칸
+        // When  "오늘\n하늘"을 붙여넣는다
+        // Then  제목이 "오늘하늘"
+        viewModel.captionState.input("오늘\n하늘", PhotoUploadCaptionInputTransformation)
+
+        assertEquals(
+            "오늘하늘",
+            viewModel.captionState.text
+                .toString(),
+        )
+    }
+
+    @Test
+    fun `입력한 텍스트는 화면이 다시 만들어져도 복원된다`() {
+        // Given 업로드 제목 "노을"·설명 "퇴근길"·인스타 ID "chalkak.daily"를 입력한 SavedStateHandle
+        // When  같은 SavedStateHandle로 ViewModel을 다시 만든다
+        // Then  각 칸의 텍스트가 입력한 값 그대로
+        val handle = SavedStateHandle()
+        val original = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
+        original.captionState.input("노을")
+        original.descriptionState.input("퇴근길")
+        original.instagramIdState.input("chalkak.daily")
+
+        val restored = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            savedStateHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }),
+        )
+
+        assertEquals(
+            "노을",
+            restored.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "퇴근길",
+            restored.descriptionState.text
+                .toString(),
+        )
+        assertEquals(
+            "chalkak.daily",
+            restored.instagramIdState.text
+                .toString(),
+        )
+    }
+
+    @Test
+    fun `인스타 ID 형식 오류 뒤 ID를 고치면 오류가 지워진다`() = runTest {
+        // Given 서버가 인스타 ID 형식을 거절해 오류 문구가 보이는 업로드 화면
+        // When  ID 칸에 "chalkak_daily"를 입력한다
+        // Then  인스타 ID 오류가 null
+        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
+        viewModel.instagramIdState.input("chalkak-daily")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        assertEquals(INVALID_INSTAGRAM_ID_MESSAGE, viewModel.uiState.value.instagramConsent.instagramIdError)
+
+        viewModel.instagramIdState.input("chalkak_daily")
+
+        assertEquals(null, viewModel.uiState.value.instagramConsent.instagramIdError)
+    }
+
+    @Test
+    fun `업로드에 성공하면 입력 칸이 비워진다`() = runTest {
+        // Given 제목 "노을", 설명 "퇴근길"을 입력한 업로드 화면
+        // When  업로드가 성공한다 (화면은 완료를 받으면 reset을 부른다)
+        // Then  제목·설명 칸이 빈 문자열이고 저장된 입력값도 지워진다
+        postCreationRepository.result = PostCreationResult.Success(
+            PostCreation(
+                postId = "post-id",
+                topic = postCreationRepository.defaultTopic,
+                moderationStatus = PostModerationStatus.PENDING,
+            ),
+        )
+        val handle = SavedStateHandle()
+        val model = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
+        model.selectPhoto("content://media/photo/1")
+        model.captionState.input("노을")
+        model.descriptionState.input("퇴근길")
+
+        model.onAction(PhotoUploadUiAction.SubmitClicked)
+        advanceUntilIdle()
+        assertEquals(
+            "노을",
+            model.uiState.value.completedSubmission
+                ?.caption,
+        )
+        model.reset()
+
+        assertEquals(
+            "",
+            model.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "",
+            model.descriptionState.text
+                .toString(),
+        )
+        assertFalse(handle.contains("upload_caption"))
+        assertFalse(handle.contains("upload_description"))
+    }
+
+    @Test
+    fun `저장해 둔 인스타 동의를 불러오면 ID 칸이 채워진다`() = runTest {
+        // Given 이 사용자에게 저장된 동의(동의함, "chalkak.daily")
+        // When  업로드 화면을 연다
+        // Then  ID 칸이 "chalkak.daily", 동의가 켜짐
+        val preferences = FakeInstagramConsentPreferences().apply {
+            value = InstagramConsent(agreed = true, instagramId = "chalkak.daily")
+        }
+
+        val model = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            sessionState = MutableStateFlow(UserSessionState.Authenticated("user-a")),
+            instagramConsentPreferences = preferences,
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            "chalkak.daily",
+            model.instagramIdState.text
+                .toString(),
+        )
+        assertTrue(model.uiState.value.instagramConsent.agreed)
+    }
 
     @Test
     fun `원격 설정으로 사진 편집이 꺼져 있으면 편집 화면 없이 원본을 고른다`() = runTest {
@@ -73,8 +209,8 @@ class PhotoUploadViewModelTest {
             savedStateHandle = handle,
         )
         original.onImageSelected("content://original")
-        original.onAction(PhotoUploadUiAction.CaptionChanged("바다"))
-        original.onAction(PhotoUploadUiAction.DescriptionChanged("파도 소리"))
+        original.captionState.input("바다", PhotoUploadCaptionInputTransformation)
+        original.descriptionState.input("파도 소리")
 
         val snapshot = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) })
         val restored = PhotoUploadViewModel(
@@ -85,8 +221,16 @@ class PhotoUploadViewModelTest {
         )
 
         assertEquals("content://original", restored.uiState.value.selectedImage)
-        assertEquals("바다", restored.uiState.value.caption)
-        assertEquals("파도 소리", restored.uiState.value.description)
+        assertEquals(
+            "바다",
+            restored.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "파도 소리",
+            restored.descriptionState.text
+                .toString(),
+        )
         assertEquals(PhotoEdit(), restored.uiState.value.selectedEdit)
         assertEquals(PhotoEdit(), postCreationRepository.preparedEdits.last())
         assertEquals(ImagePreparationStatus.Ready, restored.uiState.value.imagePreparationStatus)
@@ -126,7 +270,11 @@ class PhotoUploadViewModelTest {
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
 
         assertEquals(image, restored.uiState.value.selectedImage)
-        assertEquals("제목", restored.uiState.value.caption)
+        assertEquals(
+            "제목",
+            restored.captionState.text
+                .toString(),
+        )
         assertEquals(listOf(image), postCreationRepository.preparedImageUris)
         assertEquals(listOf(PhotoEdit()), postCreationRepository.preparedEdits)
         assertEquals(ImagePreparationStatus.Ready, restored.uiState.value.imagePreparationStatus)
@@ -154,7 +302,11 @@ class PhotoUploadViewModelTest {
         )
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
 
-        assertEquals("작성 중", restored.uiState.value.caption)
+        assertEquals(
+            "작성 중",
+            restored.captionState.text
+                .toString(),
+        )
         assertEquals("작성 중", handle.get<String>("upload_caption"))
         assertEquals(null, restored.uiState.value.selectedImage)
         assertFalse(handle.contains("upload_selected_image"))
@@ -201,7 +353,11 @@ class PhotoUploadViewModelTest {
         val handle = SavedStateHandle(mapOf("upload_selected_image" to "content://missing", "upload_caption" to "제목"))
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
 
-        assertEquals("제목", restored.uiState.value.caption)
+        assertEquals(
+            "제목",
+            restored.captionState.text
+                .toString(),
+        )
         assertEquals(ImagePreparationStatus.Failed, restored.uiState.value.imagePreparationStatus)
         assertEquals(
             "사진을 준비하지 못했어요. 다시 시도해 주세요.",
@@ -241,14 +397,18 @@ class PhotoUploadViewModelTest {
                 manual = mapOf(PhotoAdjustment.Contrast to 0.3f, PhotoAdjustment.Shadows to -0.1f),
             ),
         )
-        original.onAction(PhotoUploadUiAction.CaptionChanged("바다"))
+        original.captionState.input("바다", PhotoUploadCaptionInputTransformation)
         original.selectPhoto("content://edited", edit)
 
         val snapshot = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) })
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = snapshot)
 
         assertEquals("content://edited", restored.uiState.value.selectedImage)
-        assertEquals("바다", restored.uiState.value.caption)
+        assertEquals(
+            "바다",
+            restored.captionState.text
+                .toString(),
+        )
         assertEquals(edit, restored.uiState.value.selectedEdit)
         assertEquals(edit, postCreationRepository.preparedEdits.last())
         assertEquals(ImagePreparationStatus.Ready, restored.uiState.value.imagePreparationStatus)
@@ -263,7 +423,11 @@ class PhotoUploadViewModelTest {
         val reopened = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
         assertEquals(PhotoEdit(), reopened.uiState.value.selectedEdit)
         assertEquals(null, reopened.uiState.value.selectedImage)
-        assertEquals("", reopened.uiState.value.caption)
+        assertEquals(
+            "",
+            reopened.captionState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -298,7 +462,11 @@ class PhotoUploadViewModelTest {
         val handle = SavedStateHandle(mapOf("upload_caption" to "작성 중"))
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
 
-        assertEquals("작성 중", restored.uiState.value.caption)
+        assertEquals(
+            "작성 중",
+            restored.captionState.text
+                .toString(),
+        )
         assertFalse(restored.uiState.value.isSubmitting)
         assertEquals(0, postCreationRepository.callCount)
     }
@@ -307,13 +475,17 @@ class PhotoUploadViewModelTest {
     fun `변경한 제목을 저장하고 새 ViewModel에서 복원한다`() {
         val handle = SavedStateHandle()
         val original = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
-        original.onAction(PhotoUploadUiAction.CaptionChanged("바다"))
+        original.captionState.input("바다", PhotoUploadCaptionInputTransformation)
 
         val restoredHandle = SavedStateHandle(mapOf("upload_caption" to handle.get<String>("upload_caption")))
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = restoredHandle)
 
-        assertEquals("바다", restored.uiState.value.caption)
-        original.onAction(PhotoUploadUiAction.CaptionChanged(""))
+        assertEquals(
+            "바다",
+            restored.captionState.text
+                .toString(),
+        )
+        original.captionState.input("", PhotoUploadCaptionInputTransformation)
         assertEquals("", handle.get<String>("upload_caption"))
     }
 
@@ -326,14 +498,18 @@ class PhotoUploadViewModelTest {
 
         assertFalse(handle.contains("upload_caption"))
         val restored = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
-        assertEquals("", restored.uiState.value.caption)
+        assertEquals(
+            "",
+            restored.captionState.text
+                .toString(),
+        )
     }
 
     @Test
     fun `입력 내용이 없거나 공백뿐이면 확인 없이 뒤로 간다`() = runTest {
         viewModel.onAction(PhotoUploadUiAction.BackClicked)
         assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged(" \n "))
+        viewModel.captionState.input(" \n ", PhotoUploadCaptionInputTransformation)
         viewModel.onAction(PhotoUploadUiAction.BackClicked)
         assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
@@ -341,7 +517,7 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `설명 작성 중 뒤로 가기를 취소하면 입력을 유지한다`() = runTest {
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("작품 제목"))
+        viewModel.captionState.input("작품 제목", PhotoUploadCaptionInputTransformation)
         viewModel.onAction(PhotoUploadUiAction.BackClicked)
 
         assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
@@ -349,7 +525,11 @@ class PhotoUploadViewModelTest {
         viewModel.onDiscardDismissed()
 
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
-        assertEquals("작품 제목", viewModel.uiState.value.caption)
+        assertEquals(
+            "작품 제목",
+            viewModel.captionState.text
+                .toString(),
+        )
         assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
     }
 
@@ -669,23 +849,35 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `캡션 변경은 상태에 반영된다`() {
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("오늘의 사진"))
+        viewModel.captionState.input("오늘의 사진", PhotoUploadCaptionInputTransformation)
 
-        assertEquals("오늘의 사진", viewModel.uiState.value.caption)
+        assertEquals(
+            "오늘의 사진",
+            viewModel.captionState.text
+                .toString(),
+        )
     }
 
     @Test
     fun `사진을 고른 뒤 다시 편집해도 제목과 이야기를 유지한다`() {
         viewModel.selectPhoto("content://media/photo/1")
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("한낮의 다리"))
-        viewModel.onAction(PhotoUploadUiAction.DescriptionChanged("퇴근길에 만난 노을"))
+        viewModel.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
+        viewModel.descriptionState.input("퇴근길에 만난 노을")
 
         viewModel.onPhotoClick()
         viewModel.onEditConfirmed("content://media/photo/1", PhotoEdit())
 
         assertEquals("content://media/photo/1", viewModel.uiState.value.selectedImage)
-        assertEquals("한낮의 다리", viewModel.uiState.value.caption)
-        assertEquals("퇴근길에 만난 노을", viewModel.uiState.value.description)
+        assertEquals(
+            "한낮의 다리",
+            viewModel.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "퇴근길에 만난 노을",
+            viewModel.descriptionState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -698,8 +890,8 @@ class PhotoUploadViewModelTest {
             savedStateHandle = handle,
         )
         original.onImageSelected("content://original")
-        original.onAction(PhotoUploadUiAction.CaptionChanged("한낮의 다리"))
-        original.onAction(PhotoUploadUiAction.DescriptionChanged("퇴근길에 만난 노을"))
+        original.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
+        original.descriptionState.input("퇴근길에 만난 노을")
 
         val restored = PhotoUploadViewModel(
             postCreationRepository,
@@ -709,24 +901,36 @@ class PhotoUploadViewModelTest {
         )
 
         assertEquals("content://original", restored.uiState.value.selectedImage)
-        assertEquals("한낮의 다리", restored.uiState.value.caption)
-        assertEquals("퇴근길에 만난 노을", restored.uiState.value.description)
+        assertEquals(
+            "한낮의 다리",
+            restored.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "퇴근길에 만난 노을",
+            restored.descriptionState.text
+                .toString(),
+        )
     }
 
     @Test
     fun `제목은 한 줄이라 붙여넣은 줄바꿈을 지운다`() {
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("한낮의\r\n다리"))
+        viewModel.captionState.input("한낮의\r\n다리", PhotoUploadCaptionInputTransformation)
 
-        assertEquals("한낮의다리", viewModel.uiState.value.caption)
+        assertEquals(
+            "한낮의다리",
+            viewModel.captionState.text
+                .toString(),
+        )
     }
 
     @Test
     fun `설명만 입력해도 뒤로 가기 전에 확인한다`() = runTest {
-        viewModel.onAction(PhotoUploadUiAction.DescriptionChanged(" \n "))
+        viewModel.descriptionState.input(" \n ")
         viewModel.onAction(PhotoUploadUiAction.BackClicked)
         assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
 
-        viewModel.onAction(PhotoUploadUiAction.DescriptionChanged("노을"))
+        viewModel.descriptionState.input("노을")
         viewModel.onAction(PhotoUploadUiAction.BackClicked)
 
         assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
@@ -755,8 +959,8 @@ class PhotoUploadViewModelTest {
         )
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("한낮의 다리"))
-        viewModel.onAction(PhotoUploadUiAction.DescriptionChanged("햇빛이 강물에 부서졌어요."))
+        viewModel.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
+        viewModel.descriptionState.input("햇빛이 강물에 부서졌어요.")
 
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
@@ -891,11 +1095,15 @@ class PhotoUploadViewModelTest {
         )
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("제목"))
+        viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
         assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals("제목", viewModel.uiState.value.caption)
+        assertEquals(
+            "제목",
+            viewModel.captionState.text
+                .toString(),
+        )
         assertEquals(
             "네트워크 연결을 확인해 주세요.",
             (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
@@ -913,7 +1121,7 @@ class PhotoUploadViewModelTest {
         postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.AlreadySubmitted)
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("제목"))
+        viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
         assertEquals(
@@ -921,7 +1129,11 @@ class PhotoUploadViewModelTest {
             (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
         )
         assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals("제목", viewModel.uiState.value.caption)
+        assertEquals(
+            "제목",
+            viewModel.captionState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -929,7 +1141,7 @@ class PhotoUploadViewModelTest {
         postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.TopicNotOpen)
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("제목"))
+        viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
         assertEquals(
@@ -937,7 +1149,11 @@ class PhotoUploadViewModelTest {
             (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
         )
         assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals("제목", viewModel.uiState.value.caption)
+        assertEquals(
+            "제목",
+            viewModel.captionState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -967,7 +1183,7 @@ class PhotoUploadViewModelTest {
         }
         val uploadViewModel = PhotoUploadViewModel(repository, uploadTopicDate, sessionState = session)
         advanceUntilIdle()
-        uploadViewModel.onAction(PhotoUploadUiAction.CaptionChanged("노을"))
+        uploadViewModel.captionState.input("노을", PhotoUploadCaptionInputTransformation)
         assertEquals(null, uploadViewModel.uiState.value.topicTitle)
 
         session.value = UserSessionState.ReauthenticationRequired("u1")
@@ -977,20 +1193,29 @@ class PhotoUploadViewModelTest {
 
         assertEquals(listOf(uploadTopicDate, uploadTopicDate), repository.requestedTopicDates)
         assertEquals("바다", uploadViewModel.uiState.value.topicTitle)
-        assertEquals("노을", uploadViewModel.uiState.value.caption)
+        assertEquals(
+            "노을",
+            uploadViewModel.captionState.text
+                .toString(),
+        )
     }
 
     @Test
     fun `초기화하면 사진과 캡션을 제거한다`() {
         viewModel.selectPhoto("content://media/photo/1")
         val preparation = postCreationRepository.preparations.single()
-        viewModel.onAction(PhotoUploadUiAction.CaptionChanged("오늘의 사진"))
+        viewModel.captionState.input("오늘의 사진", PhotoUploadCaptionInputTransformation)
 
         viewModel.reset()
 
         assertEquals(
             PhotoUploadUiState(topicTitle = postCreationRepository.defaultTopic.title),
             viewModel.uiState.value,
+        )
+        assertEquals(
+            "",
+            viewModel.captionState.text
+                .toString(),
         )
         assertEquals(listOf(preparation), postCreationRepository.discardedPreparations)
     }
@@ -1035,7 +1260,7 @@ class PhotoUploadViewModelTest {
         // Given 스위치를 켜고 ID에 "chalkak.daily" 입력
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("chalkak.daily"))
+        viewModel.instagramIdState.input("chalkak.daily")
 
         // When  전시하기
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1052,7 +1277,7 @@ class PhotoUploadViewModelTest {
         // Given 스위치를 켜고 ID 칸이 공백뿐
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("   "))
+        viewModel.instagramIdState.input("   ")
 
         // When  전시하기
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1069,7 +1294,7 @@ class PhotoUploadViewModelTest {
         // Given 스위치를 켜고 ID에 "chalkak.daily" 입력한 뒤 스위치를 끔
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("chalkak.daily"))
+        viewModel.instagramIdState.input("chalkak.daily")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(false))
 
         // When  전시하기
@@ -1087,11 +1312,18 @@ class PhotoUploadViewModelTest {
         // Given 스위치를 켠 작성 화면
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
 
-        // When  ID에 "a"를 31자 입력
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("a".repeat(31)))
+        // When  ID에 "a"를 31자 입력(ID 칸의 글자 수 제한을 거친다)
+        viewModel.instagramIdState.input(
+            "a".repeat(31),
+            ChalkakMaxLengthTransformation(INSTAGRAM_ID_MAX_LENGTH, ChalkakTextLengthMetric.CHARACTERS),
+        )
 
         // Then  화면 상태의 ID가 "a" 30자
-        assertEquals("a".repeat(30), viewModel.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "a".repeat(30),
+            viewModel.instagramIdState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -1100,7 +1332,7 @@ class PhotoUploadViewModelTest {
         postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("chalkak-daily"))
+        viewModel.instagramIdState.input("chalkak-daily")
 
         // When  전시하기
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1109,10 +1341,14 @@ class PhotoUploadViewModelTest {
         assertEquals(
             InstagramConsentInputState(
                 agreed = true,
-                instagramId = "chalkak-daily",
                 instagramIdError = "영문, 숫자, 마침표(.), 밑줄(_)만 쓸 수 있어요",
             ),
             viewModel.uiState.value.instagramConsent,
+        )
+        assertEquals(
+            "chalkak-daily",
+            viewModel.instagramIdState.text
+                .toString(),
         )
         assertFalse(viewModel.uiState.value.isSubmitting)
     }
@@ -1123,7 +1359,7 @@ class PhotoUploadViewModelTest {
         postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("chalkak-daily"))
+        viewModel.instagramIdState.input("chalkak-daily")
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
         assertEquals(
             "영문, 숫자, 마침표(.), 밑줄(_)만 쓸 수 있어요",
@@ -1131,7 +1367,7 @@ class PhotoUploadViewModelTest {
         )
 
         // When  ID를 "chalkak_daily"로 고침
-        viewModel.onAction(PhotoUploadUiAction.InstagramIdChanged("chalkak_daily"))
+        viewModel.instagramIdState.input("chalkak_daily")
 
         // Then  화면 상태의 ID 오류가 없음(null)
         assertEquals(null, viewModel.uiState.value.instagramConsent.instagramIdError)
