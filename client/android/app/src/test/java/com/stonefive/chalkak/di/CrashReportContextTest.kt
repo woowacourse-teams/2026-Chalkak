@@ -1,5 +1,6 @@
 package com.stonefive.chalkak.di
 
+import com.stonefive.chalkak.core.crash.CrashFlow
 import com.stonefive.chalkak.core.crash.CrashReporter
 import com.stonefive.chalkak.core.crash.CrashSessionState
 import com.stonefive.chalkak.data.local.auth.LocalSession
@@ -52,6 +53,11 @@ class CrashReportContextTest {
         override fun setSessionState(state: CrashSessionState) {
             reports += userId to state
         }
+
+        override fun recordNonFatal(
+            error: Throwable,
+            flow: CrashFlow,
+        ) = Unit
     }
 
     private class FakeSessionStore : SessionStore {

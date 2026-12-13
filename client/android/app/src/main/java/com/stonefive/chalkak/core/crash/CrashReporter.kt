@@ -6,6 +6,19 @@ interface CrashReporter {
     fun setUserId(userId: String?)
 
     fun setSessionState(state: CrashSessionState)
+
+    /** 앱은 죽지 않았지만 예상하지 못한 실패를 [flow]와 함께 보낸다. 취소·네트워크 없음 같은 예상된 실패는 보내지 않는다. */
+    fun recordNonFatal(
+        error: Throwable,
+        flow: CrashFlow,
+    )
+}
+
+enum class CrashFlow(val value: String) {
+    Login("login"),
+    GuestEntry("guest_entry"),
+    PhotoUpload("photo_upload"),
+    PushRegistration("push_registration"),
 }
 
 enum class CrashSessionState(val value: String) {

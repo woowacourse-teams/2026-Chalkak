@@ -1,6 +1,8 @@
 package com.stonefive.chalkak.feature.login
 
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.RecordingCrashReporter
 import com.stonefive.chalkak.core.notification.NotificationPushData
 import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.core.ui.UiMessage
@@ -25,9 +27,11 @@ class LoginViewModelTest {
 
     private val repository = FakeLoginRepository()
     private val pendingNotificationNavigation = PendingNotificationNavigationStore()
+    private val crashReporter = RecordingCrashReporter()
     private val viewModel = LoginViewModel(
         authRepository = repository,
         pendingNotificationNavigation = pendingNotificationNavigation,
+        crashReporter = crashReporter,
     )
 
     @Test
@@ -106,6 +110,48 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun `로그인 중 예상 못한 오류는 login 흐름으로 보내고 메시지는 그대로 보여 준다`() = runTest {
+        // Given  로그인 요청이 예상 못한 오류를 던진다
+        // When   소셜 로그인을 한다
+        // Then   오류 1건이 login으로 기록되고, 실패 메시지는 지금과 같다 (#1107 TC 1)
+        val error = IllegalStateException("unexpected")
+        repository.loginError = error
+
+        viewModel.login(SocialLoginProvider.GOOGLE, "id-token", "raw-google-nonce")
+
+        assertEquals(listOf(error to CrashFlow.Login), crashReporter.nonFatals)
+        assertEquals(
+            "로그인하지 못했어요. 다시 시도해 주세요.",
+            (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
+        )
+    }
+
+    @Test
+    fun `비회원 진입 중 예상 못한 오류는 guest_entry 흐름으로 보낸다`() = runTest {
+        // Given  비회원 진입이 예상 못한 오류를 던진다
+        // When   비회원으로 계속한다
+        // Then   오류 1건이 guest_entry로 기록된다 (#1107 TC 1)
+        val error = IllegalStateException("unexpected")
+        repository.guestError = error
+
+        viewModel.continueAsGuest()
+
+        assertEquals(listOf(error to CrashFlow.GuestEntry), crashReporter.nonFatals)
+    }
+
+    @Test
+    fun `네트워크 없음으로 로그인이 실패하면 보내지 않는다`() = runTest {
+        // Given  로그인 결과가 네트워크 없음 실패
+        // When   소셜 로그인을 한다
+        // Then   기록 0건 (#1107 TC 2)
+        repository.loginResult = SocialLoginResult.Failure(SocialAuthFailure.NETWORK_UNAVAILABLE)
+
+        viewModel.login(SocialLoginProvider.GOOGLE, "id-token", "raw-google-nonce")
+
+        assertEquals(emptyList<Pair<Throwable, CrashFlow>>(), crashReporter.nonFatals)
+    }
+
+    @Test
     fun `Kakao 백엔드 인증 실패를 카카오 사용자 메시지로 변환한다`() = runTest {
         repository.loginResult = SocialLoginResult.Failure(SocialAuthFailure.UNAUTHORIZED)
 
@@ -160,6 +206,8 @@ class LoginViewModelTest {
 
 private class FakeLoginRepository : AuthRepository {
     var loginResult: SocialLoginResult = SocialLoginResult.SignUpRequired
+    var loginError: Throwable? = null
+    var guestError: Throwable? = null
     var provider: SocialLoginProvider? = null
     var idToken: String? = null
     var rawNonce: String? = null
@@ -175,6 +223,7 @@ private class FakeLoginRepository : AuthRepository {
         this.provider = provider
         this.idToken = idToken
         this.rawNonce = rawNonce
+        loginError?.let { throw it }
         if (loginResult is SocialLoginResult.LoginSuccess) {
             mutableSessionState.value = UserSessionState.Authenticated(
                 (loginResult as SocialLoginResult.LoginSuccess).userId,
@@ -186,6 +235,7 @@ private class FakeLoginRepository : AuthRepository {
     override suspend fun completeSocialSignUp(signaturePng: ByteArray): SocialSignUpResult = error("Not used")
 
     override suspend fun continueAsGuest() {
+        guestError?.let { throw it }
         mutableSessionState.value = UserSessionState.Guest
     }
 
