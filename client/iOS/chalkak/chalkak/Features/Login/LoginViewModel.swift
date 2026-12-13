@@ -71,15 +71,18 @@ final class LoginViewModel: ObservableObject {
     private let authRepository: AuthRepository
     private let socialLoginClients: [SocialLoginProvider: any SocialLoginClient]
     private let appleLoginClient: (any AppleLoginCredentialClient)?
+    private let crashReporter: CrashReporting
     private var loginTask: Task<Void, Never>?
 
     init(
         authRepository: AuthRepository,
         googleLoginClient: any SocialLoginClient,
         kakaoLoginClient: any SocialLoginClient,
-        appleLoginClient: (any AppleLoginCredentialClient)? = nil
+        appleLoginClient: (any AppleLoginCredentialClient)? = nil,
+        crashReporter: CrashReporting = FirebaseCrashReporter()
     ) {
         self.authRepository = authRepository
+        self.crashReporter = crashReporter
         let clients: [SocialLoginProvider: any SocialLoginClient] = [
             .google: googleLoginClient,
             .kakao: kakaoLoginClient,
@@ -127,6 +130,9 @@ final class LoginViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.state = LoginViewState()
             } catch {
+                if let self {
+                    CrashReportContext.recordUnexpected(error, flow: .login, reporter: self.crashReporter)
+                }
                 self?.state = LoginViewState(
                     errorMessage: error.localizedDescription.isEmpty
                         ? "로그인하지 못했어요. 다시 시도해 주세요."
@@ -147,6 +153,9 @@ final class LoginViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.state = LoginViewState()
             } catch {
+                if let self {
+                    CrashReportContext.recordUnexpected(error, flow: .guestEntry, reporter: self.crashReporter)
+                }
                 self?.state = LoginViewState(
                     errorMessage: "화면을 불러오지 못했어요. 다시 시도해 주세요."
                 )

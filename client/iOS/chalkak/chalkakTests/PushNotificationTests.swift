@@ -404,6 +404,36 @@ struct PushDeviceRegistrarTests {
         #expect(recorder.tokens == ["fetched-token"])
     }
 
+    @Test("기기 등록 요청이 예상 못한 오류로 실패하면 push_registration 흐름으로 보낸다")
+    func reportsUnexpectedRegistrationError() async {
+        let reporter = RecordingCrashReporter()
+        let registrar = PushDeviceRegistrar(
+            isAuthenticated: { true },
+            currentFCMToken: { "fcm-token" },
+            register: { _ in throw PushDeviceAPIError.http(500) },
+            crashReporter: reporter
+        )
+
+        await registrar.registerCurrentDevice().value
+
+        #expect(reporter.nonFatalFlows == [.pushRegistration])
+    }
+
+    @Test("기기 등록 요청이 네트워크 연결 실패면 보내지 않는다")
+    func skipsNetworkRegistrationError() async {
+        let reporter = RecordingCrashReporter()
+        let registrar = PushDeviceRegistrar(
+            isAuthenticated: { true },
+            currentFCMToken: { "fcm-token" },
+            register: { _ in throw PushDeviceAPIError.network },
+            crashReporter: reporter
+        )
+
+        await registrar.registerCurrentDevice().value
+
+        #expect(reporter.nonFatals.isEmpty)
+    }
+
     @Test("FCM 토큰이 준비되지 않았으면 등록을 건너뛴다")
     func skipsRegistrationWithoutToken() async {
         let recorder = RegisteredTokenRecorder()

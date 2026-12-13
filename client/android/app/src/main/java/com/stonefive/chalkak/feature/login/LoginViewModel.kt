@@ -2,6 +2,8 @@ package com.stonefive.chalkak.feature.login
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.CrashReporter
 import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.SocialAuthFailure
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val pendingNotificationNavigation: PendingNotificationNavigationStore,
+    private val crashReporter: CrashReporter,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
@@ -68,6 +71,7 @@ class LoginViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                crashReporter.recordNonFatal(error, CrashFlow.Login)
                 showFailure("로그인하지 못했어요. 다시 시도해 주세요.")
             }
         }
@@ -110,6 +114,7 @@ class LoginViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                crashReporter.recordNonFatal(error, CrashFlow.GuestEntry)
                 showFailure("화면을 불러오지 못했어요. 다시 시도해 주세요.")
             }
         }

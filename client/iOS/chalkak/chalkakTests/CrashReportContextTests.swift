@@ -11,27 +11,67 @@ struct CrashReportContextTests {
         CrashReportContext.update(userID: nil, isGuest: false, reporter: reporter)
 
         #expect(reporter.reports == [
-            Report(userID: "u1", state: .authenticated),
-            Report(userID: nil, state: .guest),
-            Report(userID: nil, state: .signedOut),
+            CrashSessionReport(userID: "u1", state: .authenticated),
+            CrashSessionReport(userID: nil, state: .guest),
+            CrashSessionReport(userID: nil, state: .signedOut),
         ])
+    }
+
+    @Test("예상 못한 오류는 흐름과 함께 보낸다")
+    func recordsUnexpectedError() {
+        let reporter = RecordingCrashReporter()
+
+        CrashReportContext.recordUnexpected(UnexpectedTestError(), flow: .photoUpload, reporter: reporter)
+
+        #expect(reporter.nonFatalFlows == [.photoUpload])
+        #expect(reporter.nonFatals.first?.error is UnexpectedTestError)
+    }
+
+    @Test(
+        "취소와 네트워크 연결 실패는 보내지 않는다",
+        arguments: [
+            CancellationError() as Error,
+            SocialLoginError.cancelled,
+            AuthRepositoryError.requestFailed,
+            URLError(.notConnectedToInternet),
+            PushDeviceAPIError.network,
+            PhotoUploadAPIError.network,
+        ]
+    )
+    func skipsExpectedError(error: Error) {
+        let reporter = RecordingCrashReporter()
+
+        CrashReportContext.recordUnexpected(error, flow: .login, reporter: reporter)
+
+        #expect(reporter.nonFatals.isEmpty)
     }
 }
 
-private struct Report: Equatable {
+struct UnexpectedTestError: Error {}
+
+struct CrashSessionReport: Equatable {
     let userID: String?
     let state: CrashSessionState
 }
 
-private final class RecordingCrashReporter: CrashReporting {
-    private(set) var reports: [Report] = []
+final class RecordingCrashReporter: CrashReporting, @unchecked Sendable {
+    private(set) var reports: [CrashSessionReport] = []
+    private(set) var nonFatals: [(error: Error, flow: CrashFlow)] = []
     private var userID: String?
+
+    var nonFatalFlows: [CrashFlow] {
+        nonFatals.map(\.flow)
+    }
 
     func setUserID(_ userID: String?) {
         self.userID = userID
     }
 
     func setSessionState(_ state: CrashSessionState) {
-        reports.append(Report(userID: userID, state: state))
+        reports.append(CrashSessionReport(userID: userID, state: state))
+    }
+
+    func recordNonFatal(_ error: Error, flow: CrashFlow) {
+        nonFatals.append((error, flow))
     }
 }
