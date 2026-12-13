@@ -70,7 +70,12 @@ enum CrashReportContext {
     private static func isExpected(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if case .cancelled? = error as? SocialLoginError { return true }
-        if case .requestFailed? = error as? AuthRepositoryError { return true }
+        // 서버가 응답한 거절(401 등)은 화면에서 처리하는 예상된 실패다.
+        switch error as? AuthRepositoryError {
+        case .requestFailed?, .server?: return true
+        default: break
+        }
+        if case .reauthenticationRequired? = error as? AuthenticatedHTTPClientError { return true }
         if let error = error as? PushDeviceAPIError {
             return [.network, .notAuthenticated, .sessionUnavailable].contains(error)
         }

@@ -29,7 +29,7 @@ struct CrashReportContextTests {
     }
 
     @Test(
-        "취소와 네트워크 연결 실패는 보내지 않는다",
+        "취소, 네트워크 연결 실패, 서버 거절, 재인증 요구는 보내지 않는다",
         arguments: [
             CancellationError() as Error,
             SocialLoginError.cancelled,
@@ -37,6 +37,8 @@ struct CrashReportContextTests {
             URLError(.notConnectedToInternet),
             PushDeviceAPIError.network,
             PhotoUploadAPIError.network,
+            AuthenticatedHTTPClientError.reauthenticationRequired,
+            AuthRepositoryError.server(statusCode: 401, errorCode: nil, message: nil),
         ]
     )
     func skipsExpectedError(error: Error) {
@@ -45,6 +47,19 @@ struct CrashReportContextTests {
         CrashReportContext.recordUnexpected(error, flow: .login, reporter: reporter)
 
         #expect(reporter.nonFatals.isEmpty)
+    }
+
+    @Test("토큰 갱신 응답이 잘못되면 보낸다")
+    func recordsInvalidRefreshResponse() {
+        let reporter = RecordingCrashReporter()
+
+        CrashReportContext.recordUnexpected(
+            AuthenticatedHTTPClientError.invalidResponse,
+            flow: .pushRegistration,
+            reporter: reporter
+        )
+
+        #expect(reporter.nonFatalFlows == [.pushRegistration])
     }
 }
 
