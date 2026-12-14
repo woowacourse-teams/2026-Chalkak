@@ -1,5 +1,6 @@
 package com.stonefive.chalkak.core.designsystem.component.input
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -213,19 +214,25 @@ internal data class ChalkakMaxLengthTransformation(
     val maxLength: Int,
     val metric: ChalkakTextLengthMetric,
 ) : InputTransformation {
+    // 이번에 들어온 글의 위치는 버퍼가 기록한 고친 구간(changes)으로만 정확히 알 수 있다.
+    // 앞뒤 글자와 비교하면 같은 글자가 이어질 때 다른 곳을 들어온 글로 잘못 본다. 근거: PR #1106 리뷰
+    @OptIn(ExperimentalFoundationApi::class)
     override fun TextFieldBuffer.transformInput() {
         val text = asCharSequence().toString()
         if (text.length(metric) <= maxLength) return
         val original = originalText.toString()
         // 지우기처럼 길이를 늘리지 않는 고침은 받는다(처음부터 넘는 글이 들어 있어도 지울 수 있게).
         if (text.length(metric) <= original.length(metric)) return
+        if (changes.changeCount == 0) return
 
-        // 이번에 들어온 글 = 고치기 전과 앞·뒤가 같은 부분을 뺀 가운데.
-        val (start, end) = changedRange(original, text)
-        val rest = text.removeRange(start, end)
-        val room = (maxLength - rest.length(metric)).coerceAtLeast(0)
-        replace(start, end, text.substring(start, end).limited(room, metric))
-        // 앞뒤 글과 붙어 한 글자가 되는 경우(국기 등)까지 맞추기 위해 한 번 더 본다.
+        // 여러 곳을 고쳤으면 전부 덮는 구간을 들어온 글로 본다.
+        val ranges = (0 until changes.changeCount).map { changes.getRange(it) }
+        val start = ranges.minOf { it.min }
+        val end = ranges.maxOf { it.max }
+        val before = text.substring(0, start)
+        val after = text.substring(end)
+        replace(start, end, text.substring(start, end).longestPrefixFitting(before, after, maxLength, metric))
+        // 원래 글부터 넘어 있었으면 들어온 글을 다 빼도 넘으므로 앞에서부터 자른다.
         val limited = asCharSequence().toString()
         if (limited.length(metric) > maxLength) {
             replace(0, length, limited.limited(maxLength, metric))
@@ -233,24 +240,39 @@ internal data class ChalkakMaxLengthTransformation(
     }
 }
 
-/** [original]에서 [changed]로 바뀐 구간 [start, end)을 [changed] 기준으로 돌려준다. surrogate 쌍은 가르지 않는다. */
-private fun changedRange(
-    original: String,
-    changed: String,
-): Pair<Int, Int> {
-    var start = 0
-    val maxStart = minOf(original.length, changed.length)
-    while (start < maxStart && original[start] == changed[start]) start++
-    if (start > 0 && Character.isHighSurrogate(changed[start - 1])) start--
-
-    var end = changed.length
-    var originalEnd = original.length
-    while (end > start && originalEnd > start && changed[end - 1] == original[originalEnd - 1]) {
-        end--
-        originalEnd--
+/**
+ * 이 글을 글자 경계에서 잘라 [before]와 [after] 사이에 넣었을 때 [maxLength] 안에 드는 가장 긴 앞부분.
+ * 결합 부호·국기처럼 앞뒤 글과 붙어 한 글자가 되는 경우가 있어 붙인 뒤의 길이로 잰다.
+ */
+private fun String.longestPrefixFitting(
+    before: String,
+    after: String,
+    maxLength: Int,
+    metric: ChalkakTextLengthMetric,
+): String {
+    val iterator = java.text.BreakIterator.getCharacterInstance().apply {
+        setText(this@longestPrefixFitting)
     }
-    if (end < changed.length && Character.isLowSurrogate(changed[end])) end++
-    return start to end
+    val boundaries = mutableListOf(iterator.first())
+    var boundary = iterator.next()
+    while (boundary != java.text.BreakIterator.DONE) {
+        boundaries += boundary
+        boundary = iterator.next()
+    }
+    // 앞부분이 길수록 붙인 길이도 줄지 않으므로, 들어가는 가장 긴 경계를 이분 탐색한다.
+    var fitting = 0
+    var low = 1
+    var high = boundaries.lastIndex
+    while (low <= high) {
+        val middle = (low + high) / 2
+        if ((before + substring(0, boundaries[middle]) + after).length(metric) <= maxLength) {
+            fitting = middle
+            low = middle + 1
+        } else {
+            high = middle - 1
+        }
+    }
+    return substring(0, boundaries[fitting])
 }
 
 internal fun String.length(metric: ChalkakTextLengthMetric): Int = when (metric) {
