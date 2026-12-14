@@ -459,7 +459,7 @@ fun ChalkakNavHost(
                 BackHandler {
                     if (navController.previousBackStackEntry != null) {
                         navController.popBackStack()
-                    } else if (backPressExitGate.onBackPressed(SystemClock.uptimeMillis())) {
+                    } else if (backPressExitGate.onBackPressed(SystemClock.elapsedRealtime())) {
                         context.findActivity()?.finish()
                     } else {
                         showToast(HOME_BACK_EXIT_MESSAGE)
