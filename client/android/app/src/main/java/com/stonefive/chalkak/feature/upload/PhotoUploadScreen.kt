@@ -186,7 +186,7 @@ fun PhotoUploadScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // 이야기 칸과 그 아래 인스타그램 ID 칸은 화면 맨 아래 입력칸이라, 포커스를 받거나 키보드가 올라오거나 줄이 늘면
+    // 이야기 칸과 그 아래 인스타그램 ID 칸은 화면 맨 아래 입력칸이라, 포커스를 받거나 키보드가 올라오거나 아래 내용이 펼쳐지면
     // 끝까지 따라 내려간다. 하드웨어 키보드는 키보드 높이가 0이므로 높이와 상관없이 따라가야 칸이 전시하기 버튼에 가리지 않는다.
     // 근거: 이슈 #945, #939
     val isBottomInputFocused = isDescriptionFocused || isInstagramIdFocused
@@ -320,8 +320,10 @@ fun PhotoUploadScreen(
                         placeholder = "작품 이야기는 선택이에요.",
                         enabled = !uiState.isSubmitting,
                         textStyle = ChalkakTheme.typography.subheadline,
-                        minLines = DESCRIPTION_MIN_LINES,
-                        maxLines = DESCRIPTION_MAX_LINES,
+                        // 높이를 고정하고 넘치는 줄은 칸 안에서 스크롤한다. 칸이 커지면 엔터마다 화면 전체가 다시 측정되고
+                        // 맨 아래로 따라 내리는 스크롤이 겹쳐 프레임이 밀렸다. 근거: 이슈 #1110
+                        minLines = DESCRIPTION_LINES,
+                        maxLines = DESCRIPTION_LINES,
                         maxLength = DESCRIPTION_MAX_LENGTH,
                         // 서버가 이야기 길이를 code point로 검증하므로 같은 단위로 제한한다.
                         lengthMetric = ChalkakTextLengthMetric.CODE_POINTS,
@@ -513,8 +515,7 @@ const val PHOTO_UPLOAD_DESCRIPTION_TAG = "photoUploadDescription"
 
 private const val CAPTION_MAX_LENGTH = 10
 private const val DESCRIPTION_MAX_LENGTH = 150
-private const val DESCRIPTION_MIN_LINES = 3
-private const val DESCRIPTION_MAX_LINES = 8
+private const val DESCRIPTION_LINES = 3
 private val PhotoUploadContentHorizontalPadding = 22.dp
 private val PhotoUploadBottomButtonSpace = 104.dp
 private val PhotoUploadSubmitButtonPadding = 26.dp
