@@ -266,6 +266,9 @@ fun PhotoUploadScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = PhotoUploadBottomButtonSpace)
+                    // 전시하기 버튼은 내비게이션 바 위에 놓이므로 내용 끝도 같은 만큼 올린다.
+                    // 키보드가 열리면 키보드 높이에 내비게이션 바가 포함돼 imePadding이 나머지만 더한다. 근거: 이슈 #1109
+                    .navigationBarsPadding()
                     .imePadding()
                     .verticalScroll(scrollState)
                     .imeNestedScroll(),
