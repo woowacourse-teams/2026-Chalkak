@@ -15,6 +15,7 @@ final class PushDeviceRegistrar {
     private let isAuthenticated: AuthenticationProvider
     private let currentFCMToken: FCMTokenProvider
     private let register: Registration
+    private let crashReporter: CrashReporting
     private var latestFCMToken: String?
     private var registrationTask: Task<Void, Never>?
     private let logger = Logger(
@@ -30,11 +31,13 @@ final class PushDeviceRegistrar {
         register: @escaping Registration = { fcmToken in
             try await PushDeviceAPIClient(baseURL: AppConfiguration().apiBaseURL)
                 .register(fcmToken: fcmToken)
-        }
+        },
+        crashReporter: CrashReporting = FirebaseCrashReporter()
     ) {
         self.isAuthenticated = isAuthenticated
         self.currentFCMToken = currentFCMToken
         self.register = register
+        self.crashReporter = crashReporter
     }
 
     func updateFCMToken(_ fcmToken: String?) {
@@ -76,6 +79,7 @@ final class PushDeviceRegistrar {
             return
         } catch {
             // 등록 실패는 로그인 상태에 영향을 주지 않는다. 다음 토큰 갱신·앱 시작 때 다시 시도한다.
+            CrashReportContext.recordUnexpected(error, flow: .pushRegistration, reporter: crashReporter)
             logger.error("Push device registration failed: \(String(describing: error), privacy: .public)")
         }
     }

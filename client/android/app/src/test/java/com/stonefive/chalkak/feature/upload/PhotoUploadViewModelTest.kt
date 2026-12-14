@@ -2,6 +2,8 @@ package com.stonefive.chalkak.feature.upload
 
 import androidx.lifecycle.SavedStateHandle
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.RecordingCrashReporter
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakMaxLengthTransformation
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextLengthMetric
 import com.stonefive.chalkak.core.designsystem.component.input.input
@@ -782,6 +784,27 @@ class PhotoUploadViewModelTest {
     }
 
     @Test
+    fun `게시 중 예상 못한 오류는 photo_upload 흐름으로 보내고 메시지는 그대로 보여 준다`() = runTest {
+        // Given  게시 요청이 예상 못한 오류를 던진다
+        // When   사진을 게시한다
+        // Then   오류 1건이 photo_upload로 기록되고, 실패 메시지는 지금과 같다 (#1107 TC 3)
+        val crashReporter = RecordingCrashReporter()
+        val viewModel = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, crashReporter = crashReporter)
+        val error = IllegalStateException("unexpected")
+        postCreationRepository.createPostError = error
+
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(error to CrashFlow.PhotoUpload), crashReporter.nonFatals)
+        assertEquals(
+            "전시를 완료하지 못했어요. 다시 시도해 주세요.",
+            (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
+        )
+    }
+
+    @Test
     fun `사진 준비 중 제출하면 완료를 기다린 뒤 자동 제출한다`() = runTest {
         val gate = CompletableDeferred<Unit>()
         postCreationRepository.prepareAwait = gate
@@ -1405,6 +1428,7 @@ internal class FakePostCreationRepository : PostCreationRepository {
     )
     val results = ArrayDeque<PostCreationResult>()
     var await: CompletableDeferred<Unit>? = null
+    var createPostError: Throwable? = null
     var callCount = 0
     var prepareCount = 0
     val requestedTopicDates = mutableListOf<LocalDate>()
@@ -1454,6 +1478,7 @@ internal class FakePostCreationRepository : PostCreationRepository {
         requestedConsents += instagramConsent
         requestedTopics += topic
         await?.await()
+        createPostError?.let { throw it }
         return if (results.isEmpty()) result else results.removeFirst()
     }
 }

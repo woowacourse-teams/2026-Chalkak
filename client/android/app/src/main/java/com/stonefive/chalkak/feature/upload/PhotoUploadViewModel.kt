@@ -5,6 +5,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.CrashReporter
 import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.PostCreationFailure
@@ -53,6 +55,7 @@ class PhotoUploadViewModel(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val sessionState: Flow<UserSessionState> = emptyFlow(),
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
+    private val crashReporter: CrashReporter? = null,
 ) : ViewModel() {
     @AssistedInject
     constructor(
@@ -63,6 +66,7 @@ class PhotoUploadViewModel(
         authRepository: AuthRepository,
         instagramConsentPreferences: InstagramConsentPreferenceRepository,
         appConfigRepository: AppConfigRepository,
+        crashReporter: CrashReporter,
     ) : this(
         postCreationRepository = postCreationRepository,
         topicDate = topicDate,
@@ -71,6 +75,7 @@ class PhotoUploadViewModel(
         instagramConsentPreferences = instagramConsentPreferences,
         saveCaptureToGallery = { file -> saveCameraCaptureToGallery(context, file) },
         isPhotoEditEnabled = { appConfigRepository.config.value.isPhotoEditEnabled },
+        crashReporter = crashReporter,
     )
 
     @AssistedFactory
@@ -445,7 +450,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 if (generation == imageGeneration) {
                     val pendingMessage = nextToast(GENERIC_ERROR_MESSAGE)
                     _uiState.update {
@@ -516,7 +522,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 val pendingMessage = nextToast(GENERIC_ERROR_MESSAGE)
                 _uiState.update {
                     it.copy(
@@ -570,7 +577,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 _uiState.update {
                     it.copy(
                         isTopicLoading = false,
