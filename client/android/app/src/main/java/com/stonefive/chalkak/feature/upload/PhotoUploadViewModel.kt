@@ -1,11 +1,13 @@
 package com.stonefive.chalkak.feature.upload
 
 import android.content.Context
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stonefive.chalkak.core.crash.CrashFlow
 import com.stonefive.chalkak.core.crash.CrashReporter
+import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.PostCreationFailure
 import com.stonefive.chalkak.domain.model.PostCreationResult
@@ -90,6 +92,19 @@ class PhotoUploadViewModel(
     private var preparationJob: Job? = null
     private var submissionJob: Job? = null
     private var nextMessageId = 0L
+    private val caption = TextInput(savedStateHandle[KEY_CAPTION] ?: "")
+    private val description = TextInput(savedStateHandle[KEY_DESCRIPTION] ?: "")
+    private val instagramId = TextInput(savedStateHandle[KEY_INSTAGRAM_ID] ?: "")
+
+    /** 제목 칸의 글. 화면의 입력 칸이 직접 고친다(줄바꿈은 [PhotoUploadCaptionInputTransformation]이 지운다). */
+    val captionState: TextFieldState = caption.state
+
+    /** 이야기 칸의 글. */
+    val descriptionState: TextFieldState = description.state
+
+    /** 인스타그램 ID 칸의 글. */
+    val instagramIdState: TextFieldState = instagramId.state
+
     private val _uiState = MutableStateFlow(restoreUiState())
     val uiState: StateFlow<PhotoUploadUiState> = _uiState.asStateFlow()
 
@@ -97,6 +112,7 @@ class PhotoUploadViewModel(
     val uiEvent = _uiEvent.receiveAsFlow()
 
     init {
+        collectTextEdits()
         loadCreationTopic()
         _uiState.value.selectedImage
             ?.let { replaceSelectedImage(it, _uiState.value.selectedEdit) }
@@ -109,7 +125,7 @@ class PhotoUploadViewModel(
 
         when (action) {
             PhotoUploadUiAction.BackClicked -> {
-                if (_uiState.value.hasUnsavedDraft) {
+                if (hasUnsavedDraft()) {
                     _uiState.update { it.copy(showsDiscardConfirmation = true) }
                 } else {
                     sendUiEvent(PhotoUploadUiEvent.NavigateBack)
@@ -120,34 +136,30 @@ class PhotoUploadViewModel(
 
             PhotoUploadUiAction.CameraClicked -> sendUiEvent(PhotoUploadUiEvent.OpenCamera)
 
-            is PhotoUploadUiAction.CaptionChanged -> {
-                // 제목은 한 줄이므로 붙여넣은 줄바꿈도 지운다.
-                val caption = action.caption.filterNot { it == '\n' || it == '\r' }
-                savedStateHandle[KEY_CAPTION] = caption
-                _uiState.update { it.copy(caption = caption) }
-            }
-
-            is PhotoUploadUiAction.DescriptionChanged -> {
-                savedStateHandle[KEY_DESCRIPTION] = action.description
-                _uiState.update { it.copy(description = action.description) }
-            }
-
             is PhotoUploadUiAction.InstagramUploadAgreedChanged -> {
                 consentGeneration++
                 savedStateHandle[KEY_INSTAGRAM_AGREED] = action.agreed
                 _uiState.update { it.copy(instagramConsent = it.instagramConsent.withAgreed(action.agreed)) }
             }
 
-            is PhotoUploadUiAction.InstagramIdChanged -> {
-                consentGeneration++
-                _uiState.update { state ->
-                    val consent = state.instagramConsent.withInstagramId(action.instagramId)
-                    savedStateHandle[KEY_INSTAGRAM_ID] = consent.instagramId
-                    state.copy(instagramConsent = consent)
-                }
-            }
-
             PhotoUploadUiAction.SubmitClicked -> submit()
+        }
+    }
+
+    private fun hasUnsavedDraft(): Boolean =
+        _uiState.value.selectedImage != null || caption.text.isNotBlank() || description.text.isNotBlank()
+
+    // 사용자가 칸을 고치면 프로세스가 끝나도 남도록 저장한다. ID를 고치면 서버가 거절한 오류를 지우고,
+    // 늦게 도착한 저장된 동의가 사용자의 입력을 덮지 않게 한다(consentGeneration).
+    private fun collectTextEdits() {
+        viewModelScope.launch { caption.collectUserEdits { savedStateHandle[KEY_CAPTION] = it } }
+        viewModelScope.launch { description.collectUserEdits { savedStateHandle[KEY_DESCRIPTION] = it } }
+        viewModelScope.launch {
+            instagramId.collectUserEdits { id ->
+                consentGeneration++
+                savedStateHandle[KEY_INSTAGRAM_ID] = id
+                _uiState.update { it.copy(instagramConsent = it.instagramConsent.withInstagramIdEdited()) }
+            }
         }
     }
 
@@ -248,6 +260,9 @@ class PhotoUploadViewModel(
         savedStateHandle.remove<String>(KEY_INSTAGRAM_ID)
         savedStateHandle.remove<String>(KEY_SELECTED_IMAGE)
         savedStateHandle.remove<HashMap<String, String>>(KEY_SELECTED_EDIT)
+        caption.setText("")
+        description.setText("")
+        instagramId.setText("")
         _uiState.value = PhotoUploadUiState(topicTitle = topicTitle)
         loadConsentPreference()
     }
@@ -272,6 +287,7 @@ class PhotoUploadViewModel(
             if (consent != null && generation == consentGeneration && activeUserId == userId) {
                 savedStateHandle[KEY_INSTAGRAM_AGREED] = consent.agreed
                 savedStateHandle[KEY_INSTAGRAM_ID] = consent.instagramId.orEmpty()
+                instagramId.setText(consent.instagramId.orEmpty())
                 _uiState.update { it.copy(instagramConsent = consent.toInputState()) }
             }
         }
@@ -295,11 +311,8 @@ class PhotoUploadViewModel(
             savedStateHandle.remove<HashMap<String, String>>(KEY_SELECTED_EDIT)
         }
         return PhotoUploadUiState(
-            caption = savedStateHandle[KEY_CAPTION] ?: "",
-            description = savedStateHandle[KEY_DESCRIPTION] ?: "",
             instagramConsent = InstagramConsentInputState(
                 agreed = savedStateHandle[KEY_INSTAGRAM_AGREED] ?: false,
-                instagramId = savedStateHandle[KEY_INSTAGRAM_ID] ?: "",
             ),
             selectedImage = savedStateHandle[KEY_SELECTED_IMAGE],
             selectedEdit = edit ?: PhotoEdit(),
@@ -461,9 +474,9 @@ class PhotoUploadViewModel(
         val state = _uiState.value
         val imageUri = state.selectedImage ?: return
         val edit = state.selectedEdit
-        val caption = state.caption
-        val description = state.description
-        val instagramConsent = state.instagramConsent.toConsent()
+        val captionText = caption.text
+        val descriptionText = description.text
+        val instagramConsent = state.instagramConsent.toConsent(instagramId.text)
         val requestUserId = activeUserId
         preparedImage = null
         submissionJob = viewModelScope.launch {
@@ -471,8 +484,8 @@ class PhotoUploadViewModel(
                 when (
                     val result = postCreationRepository.createPost(
                         preparation = preparation,
-                        title = caption,
-                        description = description,
+                        title = captionText,
+                        description = descriptionText,
                         topic = topic,
                         instagramConsent = instagramConsent,
                     )
@@ -493,7 +506,7 @@ class PhotoUploadViewModel(
                                 completedSubmission = PhotoUploadSubmission(
                                     imageModel = imageUri,
                                     edit = edit,
-                                    caption = caption,
+                                    caption = captionText,
                                     content = result.value.toSuccessContent(),
                                 ),
                             )

@@ -1,8 +1,10 @@
 package com.stonefive.chalkak.feature.feedback
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.FeedbackSubmissionException
 import com.stonefive.chalkak.domain.model.FeedbackSubmissionFailure
@@ -23,8 +25,13 @@ class FeedbackViewModel @Inject constructor(
     private val feedbackRepository: FeedbackRepository,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
+    private val content = TextInput(savedStateHandle[KEY_CONTENT] ?: "")
+
+    /** 피드백 내용 칸의 글. 화면의 입력 칸이 직접 고친다. */
+    val contentState: TextFieldState = content.state
+
     private val _uiState = MutableStateFlow(
-        FeedbackUiState(content = savedStateHandle[KEY_CONTENT] ?: ""),
+        FeedbackUiState(hasValidContent = content.text.isValidFeedbackContent()),
     )
     val uiState: StateFlow<FeedbackUiState> = _uiState.asStateFlow()
 
@@ -33,20 +40,25 @@ class FeedbackViewModel @Inject constructor(
 
     private var nextMessageId = 0L
 
-    fun updateContent(content: String) {
-        savedStateHandle[KEY_CONTENT] = content
-        _uiState.update { it.copy(content = content) }
+    init {
+        viewModelScope.launch {
+            content.collectUserEdits { text ->
+                savedStateHandle[KEY_CONTENT] = text
+                _uiState.update { it.copy(hasValidContent = text.isValidFeedbackContent()) }
+            }
+        }
     }
 
     fun submit() {
-        val state = _uiState.value
-        if (!state.canSubmit) return
+        // 입력 직후(변경 알림 전)에 눌러도 지금 칸의 글로 판단한다.
+        val text = content.text
+        if (_uiState.value.isSubmitting || !text.isValidFeedbackContent()) return
 
         _uiState.update { it.copy(isSubmitting = true) }
 
         viewModelScope.launch {
             try {
-                feedbackRepository.submitFeedback(state.content.trim())
+                feedbackRepository.submitFeedback(text.trim())
                 _uiState.update { it.copy(isSubmitting = false) }
                 _uiEvent.trySend(FeedbackUiEvent.Submitted)
             } catch (error: CancellationException) {

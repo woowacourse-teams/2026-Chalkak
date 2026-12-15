@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -130,17 +131,22 @@ fun FeedRoute(
         uiState.deleteSuccessPostId?.let(onPostDeleted)
     }
 
+    val postEditFields = remember(viewModel) {
+        FeedPostEditFields(
+            title = viewModel.postEditTitleState,
+            description = viewModel.postEditDescriptionState,
+            instagramId = viewModel.postEditInstagramIdState,
+        )
+    }
     FeedScreen(
         uiState = uiState,
+        postEditFields = postEditFields,
         entryPostId = postId,
         entryThumbnailImageUrl = entryThumbnailImageUrl,
         openAiReviewResult = openAiReviewResult,
         onNavigateBack = onNavigateBack,
         onEditClick = viewModel::startPostEdit,
-        onPostEditTitleChange = viewModel::updatePostEditTitle,
-        onPostEditDescriptionChange = viewModel::updatePostEditDescription,
         onPostEditInstagramUploadAgreedChange = viewModel::updatePostEditInstagramUploadAgreed,
-        onPostEditInstagramIdChange = viewModel::updatePostEditInstagramId,
         onPostEditSave = viewModel::savePostEdit,
         onPostEditDismiss = viewModel::cancelPostEdit,
         onDeleteClick = viewModel::deletePost,
@@ -168,6 +174,7 @@ fun FeedRoute(
 @Composable
 fun FeedScreen(
     uiState: FeedUiState,
+    postEditFields: FeedPostEditFields,
     onNavigateBack: () -> Unit,
     onDeleteClick: () -> Unit,
     onLikeClick: () -> Unit,
@@ -177,10 +184,7 @@ fun FeedScreen(
     onSignatureVisible: () -> Unit = {},
     onDismissSignatureHint: () -> Unit = {},
     onEditClick: () -> Unit = {},
-    onPostEditTitleChange: (String) -> Unit = {},
-    onPostEditDescriptionChange: (String) -> Unit = {},
     onPostEditInstagramUploadAgreedChange: (Boolean) -> Unit = {},
-    onPostEditInstagramIdChange: (String) -> Unit = {},
     onPostEditSave: () -> Unit = {},
     onPostEditDismiss: () -> Unit = {},
     onRetryClick: () -> Unit = {},
@@ -238,10 +242,8 @@ fun FeedScreen(
     if (uiState.postEdit != null && uiState.content?.post != null) {
         FeedPostEditSheet(
             edit = uiState.postEdit,
-            onTitleChange = onPostEditTitleChange,
-            onDescriptionChange = onPostEditDescriptionChange,
+            fields = postEditFields,
             onInstagramUploadAgreedChange = onPostEditInstagramUploadAgreedChange,
-            onInstagramIdChange = onPostEditInstagramIdChange,
             onSave = onPostEditSave,
             onDismiss = onPostEditDismiss,
             isSaving = uiState.isSavingPostEdit,
@@ -508,6 +510,11 @@ private fun FeedScreenPreview() {
                     topicDate = LocalDate
                         .of(2026, 8, 3),
                 ),
+            ),
+            postEditFields = FeedPostEditFields(
+                title = rememberTextFieldState(),
+                description = rememberTextFieldState(),
+                instagramId = rememberTextFieldState(),
             ),
             onNavigateBack = {},
             onDeleteClick = {},

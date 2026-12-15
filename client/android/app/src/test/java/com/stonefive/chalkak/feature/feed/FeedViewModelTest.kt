@@ -1,6 +1,7 @@
 package com.stonefive.chalkak.feature.feed
 
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AiReview
 import com.stonefive.chalkak.domain.model.AuthorPostsPage
@@ -23,6 +24,7 @@ import com.stonefive.chalkak.domain.repository.AiReviewResponseResult
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.SignatureHintRepository
+import com.stonefive.chalkak.feature.instagramconsent.INVALID_INSTAGRAM_ID_MESSAGE
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import com.stonefive.chalkak.feature.upload.FakeInstagramConsentPreferences
 import java.time.LocalDate
@@ -621,7 +623,7 @@ class FeedViewModelTest {
         )
 
         selectedViewModel.startPostEdit()
-        selectedViewModel.updatePostEditTitle("  수정한 제목  ")
+        selectedViewModel.postEditTitleState.input("  수정한 제목  ")
         selectedViewModel.savePostEdit()
         advanceUntilIdle()
 
@@ -712,6 +714,84 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `게시물 수정을 열면 입력 칸이 기존 값으로 채워진다`() = runTest {
+        // Given 제목 "노을", 설명 "퇴근길", 인스타 ID "chalkak.daily" 동의한 내 오늘 게시물
+        // When  수정을 연다
+        // Then  제목·설명·인스타 ID 칸이 "노을"·"퇴근길"·"chalkak.daily"
+        val editViewModel = ownedPostViewModel(
+            title = "노을",
+            description = "퇴근길",
+            instagramConsent = InstagramConsent(agreed = true, instagramId = "chalkak.daily"),
+        )
+
+        editViewModel.startPostEdit()
+
+        assertEquals(
+            "노을",
+            editViewModel.postEditTitleState.text
+                .toString(),
+        )
+        assertEquals(
+            "퇴근길",
+            editViewModel.postEditDescriptionState.text
+                .toString(),
+        )
+        assertEquals(
+            "chalkak.daily",
+            editViewModel.postEditInstagramIdState.text
+                .toString(),
+        )
+    }
+
+    @Test
+    fun `게시물 수정을 저장하면 입력 칸의 값이 요청에 실린다`() = runTest {
+        // Given 수정 화면에서 제목을 "새벽"으로 바꿈
+        // When  저장한다
+        // Then  수정 요청의 제목이 "새벽"이고 수정 화면이 닫힌다
+        val editViewModel = ownedPostViewModel(title = "노을", description = "퇴근길")
+        editViewModel.startPostEdit()
+        editViewModel.postEditTitleState.input("새벽")
+
+        editViewModel.savePostEdit()
+        advanceUntilIdle()
+
+        assertEquals(Triple(PHOTO_ID, "새벽", "퇴근길"), repository.updatedPost)
+        assertEquals(null, editViewModel.uiState.value.postEdit)
+    }
+
+    @Test
+    fun `인스타 ID 형식 오류 뒤 ID를 고치면 오류가 지워진다`() = runTest {
+        // Given 서버가 인스타 ID 형식을 거절해 오류 문구가 보이는 수정 시트
+        // When  ID 칸에 "chalkak_daily"를 입력한다
+        // Then  인스타 ID 오류가 null
+        val editViewModel = ownedPostViewModel(
+            title = "노을",
+            description = null,
+            instagramConsent = InstagramConsent(agreed = true, instagramId = "chalkak.daily"),
+        )
+        editViewModel.startPostEdit()
+        editViewModel.postEditInstagramIdState.input("chalkak-daily")
+        repository.titleUpdateResult = HomeResult.Failure(HomeFailure.InvalidInstagramId)
+        editViewModel.savePostEdit()
+        advanceUntilIdle()
+        assertEquals(
+            INVALID_INSTAGRAM_ID_MESSAGE,
+            editViewModel.uiState.value.postEdit
+                ?.instagramConsent
+                ?.instagramIdError,
+        )
+
+        editViewModel.postEditInstagramIdState.input("chalkak_daily")
+
+        assertEquals(
+            null,
+            editViewModel.uiState.value.postEdit
+                ?.instagramConsent
+                ?.instagramIdError,
+        )
+    }
+
+    @Test
     fun `수정을 시작하면 지금 제목과 설명이 입력칸에 채워진다`() = runTest {
         // Given 제목 "퇴근길 노을", 설명 "회사 앞 육교에서 찍었어요"인 내 게시물
         val editViewModel = ownedPostViewModel(
@@ -724,8 +804,21 @@ class FeedViewModelTest {
 
         // Then  수정 입력의 제목 "퇴근길 노을", 설명 "회사 앞 육교에서 찍었어요"
         assertEquals(
-            FeedPostEditState(title = "퇴근길 노을", description = "회사 앞 육교에서 찍었어요"),
+            FeedPostEditState(
+                instagramConsent = InstagramConsentInputState(agreed = false),
+                initialInstagramConsent = InstagramConsent.NotAgreed,
+            ),
             editViewModel.uiState.value.postEdit,
+        )
+        assertEquals(
+            "퇴근길 노을",
+            editViewModel.postEditTitleState.text
+                .toString(),
+        )
+        assertEquals(
+            "회사 앞 육교에서 찍었어요",
+            editViewModel.postEditDescriptionState.text
+                .toString(),
         )
     }
 
@@ -736,7 +829,7 @@ class FeedViewModelTest {
         editViewModel.startPostEdit()
 
         // When  설명을 "회사 앞 육교에서 찍었어요"로 쓰고 저장한다
-        editViewModel.updatePostEditDescription("회사 앞 육교에서 찍었어요")
+        editViewModel.postEditDescriptionState.input("회사 앞 육교에서 찍었어요")
         editViewModel.savePostEdit()
         advanceUntilIdle()
 
@@ -754,7 +847,7 @@ class FeedViewModelTest {
         editViewModel.startPostEdit()
 
         // When  제목만 "퇴근길"로 바꾸고 저장한다
-        editViewModel.updatePostEditTitle("퇴근길")
+        editViewModel.postEditTitleState.input("퇴근길")
         editViewModel.savePostEdit()
         advanceUntilIdle()
 
@@ -828,13 +921,18 @@ class FeedViewModelTest {
         repository.titleUpdateResult = HomeResult.Failure(HomeFailure.Http(500))
 
         // When  설명을 "새 설명"으로 바꾸고 저장한다
-        editViewModel.updatePostEditDescription("새 설명")
+        editViewModel.postEditDescriptionState.input("새 설명")
         editViewModel.savePostEdit()
         advanceUntilIdle()
 
         // Then  수정 화면이 열린 채 설명 입력 "새 설명", 상세 설명 "회사 앞 육교에서 찍었어요", 실패 안내 표시
         val state = editViewModel.uiState.value
-        assertEquals("새 설명", state.postEdit?.description)
+        assertTrue(state.postEdit != null)
+        assertEquals(
+            "새 설명",
+            editViewModel.postEditDescriptionState.text
+                .toString(),
+        )
         assertEquals(
             "회사 앞 육교에서 찍었어요",
             state.content
@@ -849,7 +947,7 @@ class FeedViewModelTest {
         // Given 설명을 "새 설명"으로 고친 수정 입력
         val editViewModel = ownedPostViewModel(title = "퇴근길 노을", description = "회사 앞 육교에서 찍었어요")
         editViewModel.startPostEdit()
-        editViewModel.updatePostEditDescription("새 설명")
+        editViewModel.postEditDescriptionState.input("새 설명")
 
         // When  닫기(뒤로)를 누른다
         editViewModel.cancelPostEdit()
@@ -881,9 +979,14 @@ class FeedViewModelTest {
 
         // Then  수정 상태의 동의가 켜짐, ID가 "chalkak.daily"
         assertEquals(
-            InstagramConsentInputState(agreed = true, instagramId = "chalkak.daily"),
+            InstagramConsentInputState(agreed = true),
             editViewModel.uiState.value.postEdit
                 ?.instagramConsent,
+        )
+        assertEquals(
+            "chalkak.daily",
+            editViewModel.postEditInstagramIdState.text
+                .toString(),
         )
     }
 
@@ -924,7 +1027,7 @@ class FeedViewModelTest {
         editViewModel.startPostEdit()
 
         // When  제목만 "새 제목"으로 바꾸고 저장
-        editViewModel.updatePostEditTitle("새 제목")
+        editViewModel.postEditTitleState.input("새 제목")
         editViewModel.savePostEdit()
         advanceUntilIdle()
 
@@ -942,7 +1045,7 @@ class FeedViewModelTest {
             instagramConsent = savedConsent,
         )
         editViewModel.startPostEdit()
-        editViewModel.updatePostEditInstagramId("chalkak-daily")
+        editViewModel.postEditInstagramIdState.input("chalkak-daily")
         repository.titleUpdateResult = HomeResult.Failure(HomeFailure.InvalidInstagramId)
 
         // When  저장
@@ -954,10 +1057,14 @@ class FeedViewModelTest {
         assertEquals(
             InstagramConsentInputState(
                 agreed = true,
-                instagramId = "chalkak-daily",
                 instagramIdError = "영문, 숫자, 마침표(.), 밑줄(_)만 쓸 수 있어요",
             ),
             state.postEdit?.instagramConsent,
+        )
+        assertEquals(
+            "chalkak-daily",
+            editViewModel.postEditInstagramIdState.text
+                .toString(),
         )
         assertEquals(savedConsent, state.instagramConsent)
         assertFalse(state.isSavingPostEdit)
@@ -1007,7 +1114,7 @@ class FeedViewModelTest {
                 ?.instagramConsent
                 ?.agreed,
         )
-        model.updatePostEditTitle("새 제목")
+        model.postEditTitleState.input("새 제목")
         model.savePostEdit()
         advanceUntilIdle()
         assertTrue(cache.saved.isEmpty())
@@ -1023,7 +1130,7 @@ class FeedViewModelTest {
         val model = ownedPostViewModel("제목", null, preferences = cache)
         model.startPostEdit()
         model.updatePostEditInstagramUploadAgreed(true)
-        model.updatePostEditInstagramId("INPUT")
+        model.postEditInstagramIdState.input("INPUT")
         repository.titleUpdateResult = HomeResult.Failure(HomeFailure.InvalidInstagramId)
         model.savePostEdit()
         advanceUntilIdle()
