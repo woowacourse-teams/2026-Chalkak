@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -454,6 +455,16 @@ fun ChalkakNavHost(
             }
 
             composable<Home> { backStackEntry ->
+                val backPressExitGate = remember { BackPressExitGate() }
+                BackHandler {
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStack()
+                    } else if (backPressExitGate.onBackPressed(SystemClock.elapsedRealtime())) {
+                        context.findActivity()?.finish()
+                    } else {
+                        showToast(HOME_BACK_EXIT_MESSAGE)
+                    }
+                }
                 PhotoTransitionProvider(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = this,
@@ -1258,6 +1269,7 @@ private const val RECORD_LOGIN_REQUIRED_MESSAGE = "기록을 보려면 로그인
 private const val FEEDBACK_LOGIN_REQUIRED_MESSAGE = "피드백을 보내려면 로그인이 필요해요"
 private const val PUSH_LOGIN_REQUIRED_MESSAGE = "로그인하면 알림을 이어서 열어요"
 private const val INVALID_SCREEN_PUSH_MESSAGE = "열 수 없는 알림이에요"
+private const val HOME_BACK_EXIT_MESSAGE = "한 번 더 누르면 앱이 종료돼요"
 private const val FEEDBACK_SUBMITTED_MESSAGE = "피드백을 보내주셔서 감사해요."
 private const val FEEDBACK_LIST_REFRESH_KEY = "feedback_list_refresh"
 private const val PUSH_PERMISSION_PROMPT_PREFS = "push_notification_permission_prompt"
