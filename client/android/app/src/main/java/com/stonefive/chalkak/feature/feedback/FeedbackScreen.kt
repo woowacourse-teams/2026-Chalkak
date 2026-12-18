@@ -51,12 +51,15 @@ fun FeedbackRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
 
-    LaunchedEffect(viewModel) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                FeedbackUiEvent.Submitted -> onSubmitted()
-                FeedbackUiEvent.ReauthenticationRequired -> onReauthenticationRequired()
-            }
+    // 접수 완료는 목록으로 돌아가며 이 화면이 백스택에서 빠지므로 상태를 비우지 않는다.
+    LaunchedEffect(uiState.isSubmitted) {
+        if (uiState.isSubmitted) onSubmitted()
+    }
+
+    LaunchedEffect(uiState.isReauthenticationRequired) {
+        if (uiState.isReauthenticationRequired) {
+            onReauthenticationRequired()
+            viewModel.reauthenticationHandled()
         }
     }
 

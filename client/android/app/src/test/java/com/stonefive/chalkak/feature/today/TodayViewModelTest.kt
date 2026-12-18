@@ -1,7 +1,6 @@
 package com.stonefive.chalkak.feature.today
 
 import com.stonefive.chalkak.MainDispatcherRule
-import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakBottomBarItem
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AuthorPostsPage
 import com.stonefive.chalkak.domain.model.HomeFailure
@@ -21,9 +20,7 @@ import java.time.YearMonth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -370,7 +367,6 @@ class TodayViewModelTest {
         assertTrue(repository.pageQueries.isEmpty())
         assertFalse(viewModel.uiState.value.hasNext)
         assertFalse(viewModel.uiState.value.isLoadingNext)
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
     }
 
     @Test
@@ -414,7 +410,6 @@ class TodayViewModelTest {
         viewModel.onAction(TodayUiAction.EndThresholdChanged(true))
 
         assertEquals(listOf(2, 2), repository.pageQueries.map(HomeQuery::page))
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
     }
 
     @Test
@@ -708,7 +703,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `오늘 탭 재선택은 랜덤 새로고침이고 다른 하단 탭과 추가 이벤트는 유지한다`() = runTest {
+    fun `오늘 탭 재선택은 랜덤 새로고침이다`() = runTest {
         val repository = RecordingPostRepository(
             todayResults = ArrayDeque(
                 listOf(
@@ -719,23 +714,35 @@ class TodayViewModelTest {
         )
         val viewModel = todayViewModel(repository)
 
-        viewModel.onAction(TodayUiAction.BottomBarSelected(ChalkakBottomBarItem.HOME))
+        viewModel.onHomeTabReselected()
         assertEquals(
             PostSort.RANDOM,
             repository.todayQueries
                 .last()
                 .sort,
         )
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertEquals(2, repository.todayQueries.size)
+    }
 
-        viewModel.onAction(TodayUiAction.BottomBarSelected(ChalkakBottomBarItem.DISPLAY))
-        assertEquals(
-            TodayUiEvent.NavigateToBottomBar(ChalkakBottomBarItem.DISPLAY),
-            viewModel.uiEvent.first(),
+    @Test
+    fun `홈 탭을 다시 누르면 오늘 목록을 다시 불러온다`() = runTest {
+        // Given 오늘 목록을 1번 불러온 홈
+        // When  홈 탭 선택
+        // Then  목록 조회 2번째 호출
+        val repository = RecordingPostRepository(
+            todayResults = ArrayDeque(
+                listOf(
+                    HomeResult.Success(todayContent()),
+                    HomeResult.Success(todayContent(randomSeed = "seed-1")),
+                ),
+            ),
         )
+        val viewModel = todayViewModel(repository)
+        assertEquals(1, repository.todayQueries.size)
 
-        viewModel.onAction(TodayUiAction.AddClicked)
-        assertEquals(TodayUiEvent.OpenPhotoUpload, viewModel.uiEvent.first())
+        viewModel.onHomeTabReselected()
+
+        assertEquals(2, repository.todayQueries.size)
     }
 }
 

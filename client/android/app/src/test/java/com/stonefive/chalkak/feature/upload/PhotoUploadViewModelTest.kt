@@ -31,10 +31,8 @@ import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -509,21 +507,22 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `입력 내용이 없거나 공백뿐이면 확인 없이 뒤로 간다`() = runTest {
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
-        assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
+        viewModel.onBackRequested()
+        assertFalse(viewModel.uiState.value.hasUnsavedDraft)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
         viewModel.captionState.input(" \n ", PhotoUploadCaptionInputTransformation)
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
-        assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
+        viewModel.onBackRequested()
+        assertFalse(viewModel.uiState.value.hasUnsavedDraft)
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
     }
 
     @Test
     fun `설명 작성 중 뒤로 가기를 취소하면 입력을 유지한다`() = runTest {
         viewModel.captionState.input("작품 제목", PhotoUploadCaptionInputTransformation)
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
+        viewModel.onBackRequested()
 
         assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertTrue(viewModel.uiState.value.hasUnsavedDraft)
         viewModel.onDiscardDismissed()
 
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
@@ -532,24 +531,23 @@ class PhotoUploadViewModelTest {
             viewModel.captionState.text
                 .toString(),
         )
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertTrue(viewModel.uiState.value.hasUnsavedDraft)
     }
 
     @Test
     fun `사진 선택 후에는 버리기를 확인해야 뒤로 간다`() = runTest {
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
+        viewModel.onBackRequested()
 
         assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
         assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertTrue(viewModel.uiState.value.hasUnsavedDraft)
         viewModel.onDiscardConfirmed()
 
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
-        assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
         viewModel.onDiscardConfirmed()
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
     }
 
     @Test
@@ -560,10 +558,10 @@ class PhotoUploadViewModelTest {
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
         assertTrue(viewModel.uiState.value.isSubmitting)
 
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
+        viewModel.onBackRequested()
 
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertTrue(viewModel.uiState.value.isSubmitting)
         gate.complete(Unit)
     }
 
@@ -950,11 +948,12 @@ class PhotoUploadViewModelTest {
     @Test
     fun `설명만 입력해도 뒤로 가기 전에 확인한다`() = runTest {
         viewModel.descriptionState.input(" \n ")
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
-        assertEquals(PhotoUploadUiEvent.NavigateBack, viewModel.uiEvent.first())
+        viewModel.onBackRequested()
+        assertFalse(viewModel.uiState.value.hasUnsavedDraft)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
 
         viewModel.descriptionState.input("노을")
-        viewModel.onAction(PhotoUploadUiAction.BackClicked)
+        viewModel.onBackRequested()
 
         assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
     }
@@ -1180,7 +1179,7 @@ class PhotoUploadViewModelTest {
     }
 
     @Test
-    fun `401은 재인증 effect를 보내고 입력은 유지한다`() = runTest {
+    fun `401은 재인증 필요 상태가 되고 입력은 유지한다`() = runTest {
         postCreationRepository.result = PostCreationResult.Failure(
             PostCreationFailure.ReauthenticationRequired,
         )
@@ -1189,7 +1188,7 @@ class PhotoUploadViewModelTest {
 
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
-        assertEquals(PhotoUploadUiEvent.ReauthenticationRequired, viewModel.uiEvent.first())
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
         assertEquals(image, viewModel.uiState.value.selectedImage)
         assertTrue(viewModel.uiState.value.canSubmit)
     }
@@ -1394,6 +1393,121 @@ class PhotoUploadViewModelTest {
 
         // Then  화면 상태의 ID 오류가 없음(null)
         assertEquals(null, viewModel.uiState.value.instagramConsent.instagramIdError)
+    }
+
+    @Test
+    fun `게시물 제출이 재인증 필요면 업로드 화면 상태가 재인증 필요가 된다`() = runTest {
+        // Given 사진을 고른 업로드 화면, 제출이 ReauthenticationRequired로 실패
+        // When  제출
+        // Then  재인증 필요 true, 제출 중 false
+        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.ReauthenticationRequired)
+        viewModel.selectPhoto("content://media/photo/1")
+
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+        assertFalse(viewModel.uiState.value.isSubmitting)
+    }
+
+    @Test
+    fun `주제 불러오기가 재인증 필요면 업로드 화면 상태가 재인증 필요가 된다`() = runTest {
+        // Given 주제 조회가 ReauthenticationRequired로 실패
+        // When  업로드 화면을 연다
+        // Then  재인증 필요 true, 주제 불러오는 중 false
+        val repository = FakePostCreationRepository().apply {
+            topicResult = PostCreationTopicResult.Failure(PostCreationFailure.ReauthenticationRequired)
+        }
+
+        val uploadViewModel = PhotoUploadViewModel(repository, uploadTopicDate)
+
+        assertTrue(uploadViewModel.uiState.value.isReauthenticationRequired)
+        assertFalse(uploadViewModel.uiState.value.isTopicLoading)
+    }
+
+    @Test
+    fun `업로드 재인증 필요를 처리하면 상태를 비운다`() = runTest {
+        // Given 재인증 필요가 true인 업로드 화면
+        // When  재인증 처리 완료를 알린다
+        // Then  재인증 필요 false, 고른 사진 그대로
+        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.ReauthenticationRequired)
+        val image = "content://media/photo/1"
+        viewModel.selectPhoto(image)
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+
+        viewModel.reauthenticationHandled()
+
+        assertFalse(viewModel.uiState.value.isReauthenticationRequired)
+        assertEquals(image, viewModel.uiState.value.selectedImage)
+    }
+
+    @Test
+    fun `사진이나 글이 있으면 업로드 화면 상태가 작성 중 초안 있음이 된다`() = runTest {
+        // Given 빈 업로드 화면(초안 없음 false)
+        // When  제목 칸에 "겨울"을 입력한다 / 사진을 고른다(각각)
+        // Then  초안 있음 true
+        val captionViewModel = PhotoUploadViewModel(FakePostCreationRepository(), uploadTopicDate)
+        val photoViewModel = PhotoUploadViewModel(FakePostCreationRepository(), uploadTopicDate)
+        assertFalse(captionViewModel.uiState.value.hasUnsavedDraft)
+        assertFalse(photoViewModel.uiState.value.hasUnsavedDraft)
+
+        captionViewModel.captionState.input("겨울", PhotoUploadCaptionInputTransformation)
+        photoViewModel.selectPhoto("content://media/photo/1")
+
+        assertTrue(captionViewModel.uiState.value.hasUnsavedDraft)
+        assertTrue(photoViewModel.uiState.value.hasUnsavedDraft)
+    }
+
+    @Test
+    fun `공백만 입력하면 초안 없음으로 본다`() = runTest {
+        // Given 빈 업로드 화면
+        // When  제목에 "   "을 입력한다
+        // Then  초안 있음 false
+        viewModel.captionState.input("   ", PhotoUploadCaptionInputTransformation)
+
+        assertFalse(viewModel.uiState.value.hasUnsavedDraft)
+    }
+
+    @Test
+    fun `입력 직후 변경 알림 전에 뒤로를 요청해도 버리기 확인창을 띄운다`() = runTest {
+        // Given 빈 업로드 화면에서 제목 칸에 "겨울"을 넣고 변경 알림이 돌기 전
+        // When  뒤로 요청
+        // Then  닫기 false, 버리기 확인창 true
+        viewModel.captionState.edit { replace(0, length, "겨울") }
+
+        val canClose = viewModel.onBackRequested()
+
+        assertFalse(canClose)
+        assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
+    }
+
+    @Test
+    fun `초안이 없으면 뒤로 요청이 닫아도 된다고 알린다`() = runTest {
+        // Given 빈 업로드 화면
+        // When  뒤로 요청
+        // Then  닫기 true, 버리기 확인창 false
+        val canClose = viewModel.onBackRequested()
+
+        assertTrue(canClose)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+    }
+
+    @Test
+    fun `제출 중에는 뒤로 요청이 닫지도 확인창도 띄우지 않는다`() = runTest {
+        // Given 사진을 고르고 제출 중인 업로드 화면
+        // When  뒤로 요청
+        // Then  닫기 false, 버리기 확인창 false
+        val gate = CompletableDeferred<Unit>()
+        postCreationRepository.await = gate
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        assertTrue(viewModel.uiState.value.isSubmitting)
+
+        val canClose = viewModel.onBackRequested()
+
+        assertFalse(canClose)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+        gate.complete(Unit)
     }
 }
 

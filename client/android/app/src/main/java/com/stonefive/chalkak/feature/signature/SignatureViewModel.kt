@@ -5,11 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -19,9 +17,6 @@ class SignatureViewModel(private val pngEncoder: SignaturePngEncoder) : ViewMode
 
     private val _uiState = MutableStateFlow(SignatureUiState())
     val uiState: StateFlow<SignatureUiState> = _uiState.asStateFlow()
-
-    private val _uiEvent = Channel<SignatureUiEvent>(Channel.BUFFERED)
-    val uiEvent = _uiEvent.receiveAsFlow()
 
     fun onAction(action: SignatureUiAction) {
         if (_uiState.value.isSubmitting) return
@@ -34,6 +29,11 @@ class SignatureViewModel(private val pngEncoder: SignaturePngEncoder) : ViewMode
             SignatureUiAction.ClearClicked -> clear()
             SignatureUiAction.SubmitClicked -> submit()
         }
+    }
+
+    /** 저장된 사인으로 미리보기를 연 뒤 부른다. 미리보기에서 돌아와도 다시 열리지 않게 비운다. 그린 획은 남긴다. */
+    fun signatureSavedHandled() {
+        _uiState.value = _uiState.value.copy(savedSignaturePng = null)
     }
 
     private fun startStroke(point: SignaturePoint) {
@@ -90,7 +90,7 @@ class SignatureViewModel(private val pngEncoder: SignaturePngEncoder) : ViewMode
             _uiState.value = state.copy(isSubmitting = true, error = null)
             try {
                 val signaturePng = pngEncoder.encode(state.strokes)
-                _uiEvent.send(SignatureUiEvent.SignatureSaved(signaturePng))
+                _uiState.value = _uiState.value.copy(savedSignaturePng = signaturePng)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
