@@ -55,6 +55,9 @@ struct ContentView: View {
     @State private var photoUploadEntryTaskID: UUID?
     @State private var successSubmission: PhotoUploadSubmission?
     @State private var photoUploadReturnTab: ChalkakBottomBarItem = .home
+    @State private var sharedPhotoEntryTask: Task<Void, Never>?
+    /// 공유 진입으로 연 업로드 화면이 뜬 뒤 편집을 시작할 사진.
+    @State private var pendingSharedPhotoData: Data?
     @State private var message: String?
     @State private var messageDismissTask: Task<Void, Never>?
     @State private var appVersionGate = AppVersionGateViewModel()
@@ -65,15 +68,18 @@ struct ContentView: View {
     private let analyticsTracker: any AnalyticsTracking
     private let pushTapRouter: PushTapRouter
     private let pushDeviceRegistrar: PushDeviceRegistrar
+    private let sharedPhotoRouter: SharedPhotoRouter
 
     init(
         analyticsTracker: any AnalyticsTracking = FirebaseAnalyticsTracker(),
         pushTapRouter: PushTapRouter = .shared,
-        pushDeviceRegistrar: PushDeviceRegistrar = .shared
+        pushDeviceRegistrar: PushDeviceRegistrar = .shared,
+        sharedPhotoRouter: SharedPhotoRouter = .shared
     ) {
         self.analyticsTracker = analyticsTracker
         self.pushTapRouter = pushTapRouter
         self.pushDeviceRegistrar = pushDeviceRegistrar
+        self.sharedPhotoRouter = sharedPhotoRouter
     }
 
     var body: some View {
@@ -294,6 +300,7 @@ struct ContentView: View {
         .animation(.default, value: route)
         .fullScreenCover(isPresented: $isPhotoUploadPresented, onDismiss: {
             photoUploadViewModel = nil
+            pendingSharedPhotoData = nil
         }) { [photoUploadViewModel] in
             if let photoUploadViewModel {
                 NavigationStack {
@@ -306,6 +313,12 @@ struct ContentView: View {
                 }
                 .chalkakToastHost()
                 .interactiveDismissDisabled()
+                .task {
+                    // 업로드 화면이 뜬 뒤에 편집 화면을 띄워야 겹친 표시가 무시되지 않는다.
+                    guard let data = pendingSharedPhotoData else { return }
+                    pendingSharedPhotoData = nil
+                    photoUploadViewModel.beginEditing(sourceData: data)
+                }
             }
         }
         .fullScreenCover(isPresented: $isFeedbackPresented, onDismiss: {
@@ -346,6 +359,10 @@ struct ContentView: View {
         }
         .onChange(of: canOpenPushDestination) { _, _ in
             handlePendingPushTap()
+            handlePendingSharedPhoto(isNewShare: false)
+        }
+        .onChange(of: sharedPhotoRouter.requestCount, initial: true) { _, count in
+            handlePendingSharedPhoto(isNewShare: count > 0)
         }
         .onChange(of: notificationPath) { _, path in
             feedbackPushNavigation.pathChanged(path)
@@ -399,6 +416,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            handlePendingSharedPhoto(isNewShare: false)
             Task {
                 await appVersionGate.checkForUpdate()
                 guard route == .main, KeychainSessionStore.hasAuthenticatedSession() else { return }
@@ -982,6 +1000,73 @@ struct ContentView: View {
         }
     }
 
+    /// 공유 확장이 맡긴 사진이 있으면 + 버튼과 같은 진입 확인을 거쳐 업로드를 연다.
+    /// 로그인·약관·업로드 완료 화면이나 다른 전체 화면이 떠 있으면 끝날 때까지 기다린다.
+    /// - Parameter isNewShare: 방금 공유한 요청이면 비로그인 상태를 안내한다.
+    ///   앱 활성화·화면 전환으로 다시 확인할 때는 둘러보기 중인 사람을 로그인으로 보내지 않는다.
+    private func handlePendingSharedPhoto(isNewShare: Bool) {
+        guard sharedPhotoEntryTask == nil, photoUploadEntryTask == nil else { return }
+        let store = SharedPhotoStore.appGroup
+        guard store.hasPhoto else { return }
+
+        switch route {
+        case .onboarding, .photoUploadSuccess:
+            return
+        case .login:
+            if isNewShare { showMessage(SharedPhotoEntry.loginRequiredMessage) }
+            return
+        case .main:
+            break
+        }
+        guard canOpenPushDestination else { return }
+
+        let isAuthenticated = KeychainSessionStore.hasAuthenticatedSession()
+        guard isAuthenticated || isNewShare else { return }
+
+        let entry = SharedPhotoEntry(
+            store: store,
+            isAuthenticated: { isAuthenticated },
+            entryGate: Self.makePhotoUploadEntryGate()
+        )
+        sharedPhotoEntryTask = Task { @MainActor in
+            let result = await entry.handle()
+            guard !Task.isCancelled else {
+                // 로그인 화면으로 바뀌어 취소됐으면 꺼낸 사진을 되돌려 로그인 뒤 이어서 연다.
+                if case let .openUpload(_, photo) = result { try? store.save(photo) }
+                return
+            }
+            sharedPhotoEntryTask = nil
+            applySharedPhotoEntry(result, store: store)
+        }
+    }
+
+    private func applySharedPhotoEntry(_ result: SharedPhotoEntryResult, store: SharedPhotoStore) {
+        switch result {
+        case let .openUpload(topicDate, photo):
+            // 확인하는 사이 다른 화면이 열렸으면 사진을 되돌려 두고 그 화면이 닫힌 뒤 다시 연다.
+            guard canOpenPushDestination else {
+                try? store.save(photo)
+                return
+            }
+            photoUploadReturnTab = selectedTab
+            photoUploadViewModel = Self.makePhotoUploadViewModel(topicDate: topicDate) { message in
+                showMessage(message)
+            }
+            pendingSharedPhotoData = photo
+            isPhotoUploadPresented = true
+        case let .showHome(message):
+            selectedTab = .home
+            showMessage(message)
+        case let .showLogin(message):
+            showLogin()
+            showMessage(message)
+        case .reauthenticate:
+            showLogin()
+        case .none:
+            break
+        }
+    }
+
     private func handlePhotoUploadEntry(
         _ outcome: PhotoUploadEntryOutcome,
         from tab: ChalkakBottomBarItem
@@ -1109,6 +1194,9 @@ struct ContentView: View {
         photoUploadEntryTask?.cancel()
         photoUploadEntryTask = nil
         photoUploadEntryTaskID = nil
+        sharedPhotoEntryTask?.cancel()
+        sharedPhotoEntryTask = nil
+        pendingSharedPhotoData = nil
         selectedLegalDocument = nil
         photoUploadViewModel = nil
         isPhotoUploadPresented = false
