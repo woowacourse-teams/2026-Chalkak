@@ -80,19 +80,18 @@ fun TodayRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
 
-    LaunchedEffect(viewModel) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                TodayUiEvent.OpenPhotoUpload -> onOpenPhotoUpload()
-                is TodayUiEvent.NavigateToBottomBar -> onNavigateToBottomBar(event.item)
-            }
-        }
-    }
-
     TodayScreen(
         uiState = uiState,
         onAction = viewModel::onAction,
         onNotificationClick = onOpenNotifications,
+        onBottomBarSelect = { item ->
+            if (item == ChalkakBottomBarItem.HOME) {
+                viewModel.onHomeTabReselected()
+            } else {
+                onNavigateToBottomBar(item)
+            }
+        },
+        onAddClick = onOpenPhotoUpload,
     )
 }
 
@@ -102,6 +101,8 @@ fun TodayScreen(
     onAction: (TodayUiAction) -> Unit,
     modifier: Modifier = Modifier,
     onNotificationClick: () -> Unit = {},
+    onBottomBarSelect: (ChalkakBottomBarItem) -> Unit = {},
+    onAddClick: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -111,8 +112,8 @@ fun TodayScreen(
             if (uiState.contentStatus != TodayContentStatus.Content) {
                 ChalkakBottomBar(
                     selectedItem = ChalkakBottomBarItem.HOME,
-                    onItemSelected = { onAction(TodayUiAction.BottomBarSelected(it)) },
-                    onAddClick = { onAction(TodayUiAction.AddClicked) },
+                    onItemSelected = onBottomBarSelect,
+                    onAddClick = onAddClick,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -142,6 +143,8 @@ fun TodayScreen(
                     uiState = uiState,
                     onAction = onAction,
                     onNotificationClick = onNotificationClick,
+                    onBottomBarSelect = onBottomBarSelect,
+                    onAddClick = onAddClick,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -206,6 +209,8 @@ private fun TodayContent(
     uiState: TodayUiState,
     onAction: (TodayUiAction) -> Unit,
     onNotificationClick: () -> Unit,
+    onBottomBarSelect: (ChalkakBottomBarItem) -> Unit,
+    onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val photoListState = rememberLazyListState()
@@ -360,9 +365,9 @@ private fun TodayContent(
                 if (item == ChalkakBottomBarItem.HOME) {
                     localResetSignal++
                 }
-                onAction(TodayUiAction.BottomBarSelected(item))
+                onBottomBarSelect(item)
             },
-            onAddClick = { onAction(TodayUiAction.AddClicked) },
+            onAddClick = onAddClick,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

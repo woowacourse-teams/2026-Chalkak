@@ -11,7 +11,6 @@ import com.stonefive.chalkak.domain.model.FeedbackSubmissionFailure
 import com.stonefive.chalkak.domain.repository.FeedbackRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -97,10 +96,8 @@ class FeedbackViewModelTest {
     }
 
     @Test
-    fun `제출에 성공하면 Submitted 이벤트를 보낸다`() = runTest {
+    fun `제출에 성공하면 접수 완료 상태가 된다`() = runTest {
         val viewModel = createViewModel()
-        val events = mutableListOf<FeedbackUiEvent>()
-        val collectJob = launch { viewModel.uiEvent.collect(events::add) }
 
         viewModel.contentState.input("좋은 서비스예요")
         viewModel.submit()
@@ -108,9 +105,7 @@ class FeedbackViewModelTest {
 
         assertEquals("좋은 서비스예요", feedbackRepository.submittedContent)
         assertFalse(viewModel.uiState.value.isSubmitting)
-        assertEquals(listOf(FeedbackUiEvent.Submitted), events)
-
-        collectJob.cancel()
+        assertTrue(viewModel.uiState.value.isSubmitted)
     }
 
     @Test
@@ -125,20 +120,16 @@ class FeedbackViewModelTest {
     }
 
     @Test
-    fun `401 실패면 재인증 이벤트를 보낸다`() = runTest {
+    fun `401 실패면 재인증 필요 상태가 된다`() = runTest {
         feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.UNAUTHORIZED)
         val viewModel = createViewModel()
-        val events = mutableListOf<FeedbackUiEvent>()
-        val collectJob = launch { viewModel.uiEvent.collect(events::add) }
 
         viewModel.contentState.input("피드백")
         viewModel.submit()
         advanceUntilIdle()
 
-        assertEquals(listOf(FeedbackUiEvent.ReauthenticationRequired), events)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
         assertFalse(viewModel.uiState.value.isSubmitting)
-
-        collectJob.cancel()
     }
 
     @Test
@@ -310,6 +301,60 @@ class FeedbackViewModelTest {
         assertTrue(canSubmitThousand)
         assertEquals(thousandEmoji, feedbackRepository.submittedContent)
         assertFalse(canSubmitOverLimit)
+    }
+
+    @Test
+    fun `피드백을 접수하면 화면 상태가 접수 완료가 된다`() = runTest {
+        // Given "앱이 느려요"를 입력한 피드백 화면, 서버 접수 성공
+        // When  보내기
+        // Then  화면 상태의 접수 완료가 true, 보내는 중 false
+        val viewModel = createViewModel()
+        viewModel.contentState.input("앱이 느려요")
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isSubmitted)
+        assertFalse(viewModel.uiState.value.isSubmitting)
+    }
+
+    @Test
+    fun `피드백 접수가 401이면 화면 상태가 재인증 필요가 된다`() = runTest {
+        // Given 서버가 UNAUTHORIZED로 실패
+        // When  보내기
+        // Then  화면 상태의 재인증 필요가 true, 접수 완료 false, 토스트 없음
+        feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.UNAUTHORIZED)
+        val viewModel = createViewModel()
+        viewModel.contentState.input("앱이 느려요")
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+        assertFalse(viewModel.uiState.value.isSubmitted)
+        assertNull(viewModel.uiState.value.pendingMessage)
+    }
+
+    @Test
+    fun `피드백 재인증 필요를 처리하면 상태를 비운다`() = runTest {
+        // Given 재인증 필요가 true인 피드백 화면
+        // When  재인증 처리 완료를 알린다
+        // Then  재인증 필요가 false, 입력한 글 "앱이 느려요"는 그대로
+        feedbackRepository.error = FeedbackSubmissionException(FeedbackSubmissionFailure.UNAUTHORIZED)
+        val viewModel = createViewModel()
+        viewModel.contentState.input("앱이 느려요")
+        viewModel.submit()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+
+        viewModel.reauthenticationHandled()
+
+        assertFalse(viewModel.uiState.value.isReauthenticationRequired)
+        assertEquals(
+            "앱이 느려요",
+            viewModel.contentState.text
+                .toString(),
+        )
     }
 
     private fun createViewModel() = FeedbackViewModel(

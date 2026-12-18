@@ -8,6 +8,9 @@ import java.time.LocalDate
 
 /**
  * 사진 올리기 화면 상태. 제목·이야기·인스타그램 ID 칸의 글은 [PhotoUploadViewModel]의 `TextFieldState`에 있고 여기에는 두지 않는다.
+ *
+ * @property hasTextDraft 제목이나 이야기에 공백이 아닌 글이 있다.
+ * @property isReauthenticationRequired 주제 조회나 제출이 재인증 필요로 실패했다. 처리한 뒤 [PhotoUploadViewModel.reauthenticationHandled]로 비운다.
  */
 @Immutable
 data class PhotoUploadUiState(
@@ -24,7 +27,13 @@ data class PhotoUploadUiState(
     val topicErrorMessage: String? = null,
     val completedSubmission: PhotoUploadSubmission? = null,
     val pendingMessage: UiMessage? = null,
+    val hasTextDraft: Boolean = false,
+    val isReauthenticationRequired: Boolean = false,
 ) {
+    /** 고른 사진이나 공백이 아닌 제목·이야기가 있다. 뒤로 갈 때 버리기 확인을 띄울지 정한다. */
+    val hasUnsavedDraft: Boolean
+        get() = selectedImage != null || hasTextDraft
+
     val canSubmit: Boolean
         get() = selectedImage != null &&
             !isTopicLoading &&
