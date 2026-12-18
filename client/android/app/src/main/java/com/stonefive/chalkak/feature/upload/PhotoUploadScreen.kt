@@ -81,9 +81,10 @@ fun PhotoUploadRoute(
     onSubmitted: (PhotoUploadSubmission) -> Unit,
     modifier: Modifier = Modifier,
     onReauthenticationRequired: () -> Unit = {},
+    sharedImage: String? = null,
     viewModel: PhotoUploadViewModel = hiltViewModel<PhotoUploadViewModel, PhotoUploadViewModel.Factory>(
-        key = "photo-upload-$topicDate",
-    ) { factory -> factory.create(topicDate) },
+        key = "photo-upload-$topicDate-$sharedImage",
+    ) { factory -> factory.create(topicDate, sharedImage) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)

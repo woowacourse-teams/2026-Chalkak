@@ -56,11 +56,13 @@ class PhotoUploadViewModel(
     private val sessionState: Flow<UserSessionState> = emptyFlow(),
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
     private val crashReporter: CrashReporter? = null,
+    private val initialImage: String? = null,
 ) : ViewModel() {
     @AssistedInject
     constructor(
         @ApplicationContext context: Context,
         @Assisted topicDate: LocalDate,
+        @Assisted initialImage: String?,
         postCreationRepository: PostCreationRepository,
         savedStateHandle: SavedStateHandle,
         authRepository: AuthRepository,
@@ -76,11 +78,15 @@ class PhotoUploadViewModel(
         saveCaptureToGallery = { file -> saveCameraCaptureToGallery(context, file) },
         isPhotoEditEnabled = { appConfigRepository.config.value.isPhotoEditEnabled },
         crashReporter = crashReporter,
+        initialImage = initialImage,
     )
 
     @AssistedFactory
     interface Factory {
-        fun create(topicDate: LocalDate): PhotoUploadViewModel
+        fun create(
+            topicDate: LocalDate,
+            initialImage: String?,
+        ): PhotoUploadViewModel
     }
 
     private var consentGeneration = 0L
@@ -118,6 +124,15 @@ class PhotoUploadViewModel(
             ?.let { replaceSelectedImage(it, _uiState.value.selectedEdit) }
         reloadTopicAfterReauthentication()
         loadConsentPreference()
+        openInitialImageOnce()
+    }
+
+    // 공유받은 사진은 화면을 처음 열 때 한 번만 고른다. 상태를 복원한 뒤에는 편집 화면을 다시 띄우지 않는다.
+    private fun openInitialImageOnce() {
+        val image = initialImage ?: return
+        if (savedStateHandle.get<Boolean>(KEY_INITIAL_IMAGE_HANDLED) == true) return
+        savedStateHandle[KEY_INITIAL_IMAGE_HANDLED] = true
+        onImageSelected(image)
     }
 
     fun onAction(action: PhotoUploadUiAction) {
@@ -656,6 +671,7 @@ class PhotoUploadViewModel(
         private const val KEY_INSTAGRAM_ID = "upload_instagram_id"
         private const val KEY_SELECTED_IMAGE = "upload_selected_image"
         private const val KEY_SELECTED_EDIT = "upload_selected_edit"
+        private const val KEY_INITIAL_IMAGE_HANDLED = "upload_initial_image_handled"
         private const val RESTORED_EDIT_FAILED_MESSAGE = "사진 편집 정보를 복원하지 못했어요. 사진을 다시 선택해 주세요."
 
         private const val GENERIC_ERROR_MESSAGE = "전시를 완료하지 못했어요. 다시 시도해 주세요."

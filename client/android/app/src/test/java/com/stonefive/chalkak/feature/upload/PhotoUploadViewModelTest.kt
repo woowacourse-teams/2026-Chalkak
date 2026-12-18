@@ -1395,6 +1395,65 @@ class PhotoUploadViewModelTest {
         // Then  화면 상태의 ID 오류가 없음(null)
         assertEquals(null, viewModel.uiState.value.instagramConsent.instagramIdError)
     }
+
+    @Test
+    fun `공유 사진으로 업로드 화면을 열면 그 사진으로 편집 화면이 바로 열린다`() {
+        // Given 사진 편집 사용 설정, 초기 사진 file:///cache/shared/a.jpg
+        // When  업로드 ViewModel을 만든다
+        // Then  editingPhoto.imageUri가 file:///cache/shared/a.jpg
+        val viewModel = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            isPhotoEditEnabled = { true },
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(
+            "file:///cache/shared/a.jpg",
+            viewModel.uiState.value.editingPhoto
+                ?.imageUri,
+        )
+    }
+
+    @Test
+    fun `사진 편집이 꺼져 있으면 공유 사진이 바로 선택된다`() {
+        // Given 사진 편집 사용 안 함, 초기 사진 a.jpg
+        // When  업로드 ViewModel을 만든다
+        // Then  editingPhoto는 null, selectedImage는 a.jpg
+        val viewModel = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            isPhotoEditEnabled = { false },
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(null, viewModel.uiState.value.editingPhoto)
+        assertEquals("file:///cache/shared/a.jpg", viewModel.uiState.value.selectedImage)
+    }
+
+    @Test
+    fun `상태 복원 뒤에는 공유 사진으로 편집 화면을 다시 열지 않는다`() {
+        // Given 초기 사진 a.jpg로 열고 편집을 취소한 뒤 SavedStateHandle로 다시 만든다
+        // When  업로드 ViewModel을 다시 만든다
+        // Then  editingPhoto는 null(편집 화면이 반복해서 뜨지 않음)
+        val handle = SavedStateHandle()
+        val original = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            savedStateHandle = handle,
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+        original.onEditCanceled()
+
+        val restored = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            savedStateHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }),
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(null, restored.uiState.value.editingPhoto)
+    }
 }
 
 private val croppedMonoEdit = PhotoEdit(
