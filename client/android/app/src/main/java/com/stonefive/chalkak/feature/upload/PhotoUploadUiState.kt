@@ -30,7 +30,7 @@ data class PhotoUploadUiState(
     val hasTextDraft: Boolean = false,
     val isReauthenticationRequired: Boolean = false,
 ) {
-    /** 고른 사진이나 공백이 아닌 제목·이야기가 있다. 뒤로 갈 때 버리기 확인을 띄울지 정한다. */
+    /** 고른 사진이나 공백이 아닌 제목·이야기가 있다. 뒤로 갈 때의 판단은 [PhotoUploadViewModel.onBackRequested]가 그 순간의 글로 한다. */
     val hasUnsavedDraft: Boolean
         get() = selectedImage != null || hasTextDraft
 

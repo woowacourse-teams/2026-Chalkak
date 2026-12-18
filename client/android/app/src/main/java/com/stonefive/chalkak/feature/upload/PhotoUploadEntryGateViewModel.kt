@@ -70,9 +70,14 @@ class PhotoUploadEntryGateViewModel(
         }
     }
 
-    /** 진입 결과(올릴 수 있는 주제 날짜, 재인증 필요)를 처리한 뒤 부른다. 다시 관찰돼도 같은 이동을 반복하지 않게 비운다. */
-    fun entryHandled() {
-        _uiState.update { it.copy(uploadableTopicDate = null, isReauthenticationRequired = false) }
+    /** 올릴 수 있는 주제 날짜로 업로드를 연 뒤 부른다. 다시 관찰돼도 같은 이동을 반복하지 않게 그 결과만 비운다. */
+    fun uploadTopicHandled() {
+        _uiState.update { it.copy(uploadableTopicDate = null) }
+    }
+
+    /** 재인증 필요를 처리한 뒤 부른다. 그 결과만 비운다. */
+    fun reauthenticationHandled() {
+        _uiState.update { it.copy(isReauthenticationRequired = false) }
     }
 
     fun onMessageShown(messageId: Long) {

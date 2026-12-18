@@ -205,10 +205,29 @@ class PhotoUploadEntryGateViewModelTest {
         viewModel.openPhotoUpload()
         assertEquals(LocalDate.of(2026, 12, 18), viewModel.uiState.value.uploadableTopicDate)
 
-        viewModel.entryHandled()
+        viewModel.uploadTopicHandled()
 
         assertNull(viewModel.uiState.value.uploadableTopicDate)
         assertFalse(viewModel.uiState.value.isReauthenticationRequired)
+    }
+
+    @Test
+    fun `주제 날짜만 처리하면 재인증 필요는 남는다`() = runTest {
+        // Given 열 주제 날짜 2026-12-18, 재인증 필요 true
+        // When  주제 날짜 처리 완료
+        // Then  주제 날짜 null, 재인증 필요 true
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false))
+        val viewModel = photoUploadEntryGateViewModel(repository)
+        viewModel.openPhotoUpload()
+        repository.result = TodayPostStatusResult.Failure(TodayPostStatusFailure.ReauthenticationRequired)
+        viewModel.openPhotoUpload()
+        assertEquals(LocalDate.of(2026, 12, 18), viewModel.uiState.value.uploadableTopicDate)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+
+        viewModel.uploadTopicHandled()
+
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
     }
 
     @Test

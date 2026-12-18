@@ -134,14 +134,14 @@ fun PhotoUploadRoute(
         instagramIdState = viewModel.instagramIdState,
         onAction = viewModel::onAction,
         onBackClick = {
-            when {
-                uiState.isSubmitting -> Unit
-                uiState.hasUnsavedDraft -> viewModel.onBackRequested()
-                else -> close()
-            }
+            if (viewModel.onBackRequested()) close()
         },
-        onGalleryClick = photoPickerState::openGallery,
-        onCameraClick = photoPickerState::openCamera,
+        onGalleryClick = {
+            if (!uiState.isSubmitting) photoPickerState.openGallery()
+        },
+        onCameraClick = {
+            if (!uiState.isSubmitting) photoPickerState.openCamera()
+        },
         onRetryTopicLoad = viewModel::retryTopicLoad,
         onPhotoClick = viewModel::onPhotoClick,
         onDiscardConfirmed = {

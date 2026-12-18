@@ -211,12 +211,18 @@ fun ChalkakNavHost(
         val topicDate = photoUploadEntryGateUiState.uploadableTopicDate
         // 재인증 필요는 다른 화면과 달리 onReauthenticationRequired를 거치지 않고 기존처럼 로그인 화면으로 보낸다.
         // 그 흐름은 세션 상태에 따라 목적지가 달라져 진입 동작이 바뀐다. 근거: 이슈 #1114
+        // 처리한 결과만 비운다. 둘 다 있으면 남은 쪽은 상태가 바뀐 뒤 다음 실행에서 처리한다.
         when {
-            topicDate != null -> navController.navigateToPhotoUpload(topicDate)
-            photoUploadEntryGateUiState.isReauthenticationRequired -> navigateToLogin()
-            else -> return@LaunchedEffect
+            topicDate != null -> {
+                navController.navigateToPhotoUpload(topicDate)
+                photoUploadEntryGateViewModel.uploadTopicHandled()
+            }
+
+            photoUploadEntryGateUiState.isReauthenticationRequired -> {
+                navigateToLogin()
+                photoUploadEntryGateViewModel.reauthenticationHandled()
+            }
         }
-        photoUploadEntryGateViewModel.entryHandled()
     }
 
     LaunchedEffect(sessionState) {

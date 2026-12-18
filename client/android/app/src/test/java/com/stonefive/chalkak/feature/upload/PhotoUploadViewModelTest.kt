@@ -1467,6 +1467,48 @@ class PhotoUploadViewModelTest {
 
         assertFalse(viewModel.uiState.value.hasUnsavedDraft)
     }
+
+    @Test
+    fun `입력 직후 변경 알림 전에 뒤로를 요청해도 버리기 확인창을 띄운다`() = runTest {
+        // Given 빈 업로드 화면에서 제목 칸에 "겨울"을 넣고 변경 알림이 돌기 전
+        // When  뒤로 요청
+        // Then  닫기 false, 버리기 확인창 true
+        viewModel.captionState.edit { replace(0, length, "겨울") }
+
+        val canClose = viewModel.onBackRequested()
+
+        assertFalse(canClose)
+        assertTrue(viewModel.uiState.value.showsDiscardConfirmation)
+    }
+
+    @Test
+    fun `초안이 없으면 뒤로 요청이 닫아도 된다고 알린다`() = runTest {
+        // Given 빈 업로드 화면
+        // When  뒤로 요청
+        // Then  닫기 true, 버리기 확인창 false
+        val canClose = viewModel.onBackRequested()
+
+        assertTrue(canClose)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+    }
+
+    @Test
+    fun `제출 중에는 뒤로 요청이 닫지도 확인창도 띄우지 않는다`() = runTest {
+        // Given 사진을 고르고 제출 중인 업로드 화면
+        // When  뒤로 요청
+        // Then  닫기 false, 버리기 확인창 false
+        val gate = CompletableDeferred<Unit>()
+        postCreationRepository.await = gate
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        assertTrue(viewModel.uiState.value.isSubmitting)
+
+        val canClose = viewModel.onBackRequested()
+
+        assertFalse(canClose)
+        assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+        gate.complete(Unit)
+    }
 }
 
 private val croppedMonoEdit = PhotoEdit(

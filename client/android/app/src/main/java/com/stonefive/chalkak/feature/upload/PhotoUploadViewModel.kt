@@ -129,12 +129,18 @@ class PhotoUploadViewModel(
         }
     }
 
-    /** 뒤로 가려 할 때 초안이 있으면 버리기 확인창을 띄운다. 초안이 없으면 Route가 바로 닫는다. 전시 중에는 무시한다. */
-    fun onBackRequested() {
-        if (_uiState.value.isSubmitting) return
+    /**
+     * 뒤로 가려 할 때 부른다. 화면을 닫아도 되면 true다.
+     * 초안은 수집된 상태가 아니라 그 순간 칸의 글로 본다. 입력 직후(변경 알림 전)에 눌러도 글을 잃지 않는다.
+     * 전시 중이면 아무것도 하지 않고, 초안이 있으면 버리기 확인창을 띄운다.
+     */
+    fun onBackRequested(): Boolean {
+        if (_uiState.value.isSubmitting) return false
         if (hasUnsavedDraft()) {
             _uiState.update { it.copy(showsDiscardConfirmation = true) }
+            return false
         }
+        return true
     }
 
     private fun hasUnsavedDraft(): Boolean = _uiState.value.selectedImage != null || hasTextDraft()
