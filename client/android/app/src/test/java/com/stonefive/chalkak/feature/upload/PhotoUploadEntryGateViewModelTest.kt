@@ -1,6 +1,7 @@
 package com.stonefive.chalkak.feature.upload
 
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.TodayPostModerationStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatus
@@ -165,14 +166,118 @@ class PhotoUploadEntryGateViewModelTest {
             viewModel.uiEvent.first(),
         )
     }
+
+    @Test
+    fun `공유 사진이 있고 아직 올리지 않았으면 그 사진으로 업로드 진입 상태가 된다`() = runTest {
+        // Given 로그인 상태, today 응답 isPosted=false·topicDate=2026-12-18, 공유 사진 file:///cache/shared/a.jpg
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  진입 결과가 업로드 열기(topicDate=2026-12-18, 사진=file:///cache/shared/a.jpg)
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = FakePhotoUploadEntryRepository(todayStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+            pendingSharedPhoto = store,
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            SharedPhotoEntry.Open(topicDate = LocalDate.of(2026, 12, 18), image = SHARED_IMAGE),
+            viewModel.uiState.value.sharedPhotoEntry,
+        )
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+        assertEquals(null, store.pending.value)
+    }
+
+    @Test
+    fun `공유 사진이 있어도 오늘 이미 올렸으면 토스트와 홈 이동 결과가 된다`() = runTest {
+        // Given 로그인 상태, today 응답 isPosted=true
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  토스트 "이미 이 주제에 게시물을 작성했어요."와 진입 결과 홈 이동
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(todayStatus(LocalDate.of(2026, 12, 18), isPosted = true)),
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            "이미 이 주제에 게시물을 작성했어요.",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+    }
+
+    @Test
+    fun `공유 진입에서 주제 없음·정지·조회 실패면 해당 토스트와 홈 이동 결과가 된다`() = runTest {
+        // Given today 응답이 NoOpenTopic / Suspended / Network 실패
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  각각 기존 토스트 문구와 진입 결과 홈 이동, 업로드 열기 결과는 없음
+        listOf(
+            TodayPostStatusFailure.NoOpenTopic to NO_OPEN_TOPIC_MESSAGE,
+            TodayPostStatusFailure.Suspended to SUSPENDED_MEMBER_MESSAGE,
+            TodayPostStatusFailure.Network to TODAY_POST_STATUS_ERROR_MESSAGE,
+        ).forEach { (failure, expectedMessage) ->
+            val viewModel = photoUploadEntryGateViewModel(
+                FakePhotoUploadEntryRepository(TodayPostStatusResult.Failure(failure)),
+            )
+
+            viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+            assertEquals(
+                expectedMessage,
+                (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+            )
+            assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+            assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        }
+    }
+
+    @Test
+    fun `둘러보기 상태로 공유하면 로그인 필요 토스트를 띄우고 공유 사진은 남겨 둔다`() = runTest {
+        // Given Guest 세션, 대기 중인 공유 사진 a.jpg
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  토스트 "게시물을 추가하려면 로그인이 필요해요", 진입 결과 로그인 이동, 대기 중인 공유 사진은 a.jpg 그대로
+        val repository = FakePhotoUploadEntryRepository()
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = UserSessionState.Guest,
+            pendingSharedPhoto = store,
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            "게시물을 추가하려면 로그인이 필요해요",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SharedPhotoEntry.LoginRequired, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(SHARED_IMAGE, store.pending.value)
+        assertEquals(0, repository.requestCount)
+    }
 }
+
+private const val SHARED_IMAGE = "file:///cache/shared/a.jpg"
+
+private fun todayStatus(
+    topicDate: LocalDate,
+    isPosted: Boolean,
+) = TodayPostStatusResult.Success(
+    TodayPostStatus(
+        topicDate = topicDate,
+        isPosted = isPosted,
+        postId = if (isPosted) "post-id" else null,
+        moderationStatus = if (isPosted) TodayPostModerationStatus.VALIDATING else null,
+    ),
+)
 
 private fun photoUploadEntryGateViewModel(
     repository: PhotoUploadEntryRepository,
     sessionState: UserSessionState = UserSessionState.Authenticated("user-id"),
+    pendingSharedPhoto: PendingSharedPhotoStore = PendingSharedPhotoStore(),
 ) = PhotoUploadEntryGateViewModel(
     repository = repository,
     sessionState = MutableStateFlow(sessionState),
+    pendingSharedPhoto = pendingSharedPhoto,
 )
 
 private class FakePhotoUploadEntryRepository(
