@@ -113,6 +113,11 @@ struct chalkakApp: App {
                 .chalkakTheme(.light)
                 .preferredColorScheme(.light)
                 .onOpenURL { url in
+                    if SharedPhotoStore.isShareURL(url) {
+                        SharedPhotoRouter.shared.receive()
+                        return
+                    }
+
                     if GIDSignIn.sharedInstance.handle(url) {
                         return
                     }
