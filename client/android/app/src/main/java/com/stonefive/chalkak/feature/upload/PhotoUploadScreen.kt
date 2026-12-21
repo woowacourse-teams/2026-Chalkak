@@ -82,6 +82,8 @@ fun PhotoUploadRoute(
     modifier: Modifier = Modifier,
     onReauthenticationRequired: () -> Unit = {},
     sharedImage: String? = null,
+    incomingSharedImage: String? = null,
+    onIncomingSharedImageTaken: (String) -> Unit = {},
     viewModel: PhotoUploadViewModel = hiltViewModel<PhotoUploadViewModel, PhotoUploadViewModel.Factory>(
         key = "photo-upload-$topicDate-$sharedImage",
     ) { factory -> factory.create(topicDate, sharedImage) },
@@ -93,6 +95,12 @@ fun PhotoUploadRoute(
         onCapturedImageSaveFailed = viewModel::onCapturedImageSaveFailed,
         onCapturedImageCompleted = viewModel::onCapturedImageCompleted,
     )
+
+    // 이 화면에 있을 때 공유한 사진은 화면을 닫지 않고 바로 넣는다. 제출 중이면 끝난 뒤(실패해 남으면) 넣는다.
+    LaunchedEffect(incomingSharedImage, uiState.isSubmitting) {
+        val image = incomingSharedImage ?: return@LaunchedEffect
+        if (viewModel.takeSharedImage(image)) onIncomingSharedImageTaken(image)
+    }
 
     LaunchedEffect(uiState.isReauthenticationRequired) {
         if (uiState.isReauthenticationRequired) {

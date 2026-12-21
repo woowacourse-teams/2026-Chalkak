@@ -35,6 +35,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1566,6 +1568,46 @@ class PhotoUploadViewModelTest {
 
         assertFalse(canClose)
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun `업로드 화면에서 공유 사진을 받으면 적은 제목은 두고 그 사진으로 편집 화면을 연다`() = runTest {
+        // Given 제목 "겨울"을 적고 사진 A(content://media/photo/1) 편집 화면이 열린 업로드 화면
+        // When  공유 사진 file:///cache/shared/b.jpg를 받는다
+        // Then  받음 true, 편집 화면 사진 b.jpg(새 편집 세션), 제목 "겨울" 그대로
+        viewModel.captionState.input("겨울", PhotoUploadCaptionInputTransformation)
+        viewModel.onImageSelected("content://media/photo/1")
+        val firstSession = viewModel.uiState.value.editingPhoto
+            ?.id
+
+        val taken = viewModel.takeSharedImage("file:///cache/shared/b.jpg")
+
+        assertTrue(taken)
+        val editing = viewModel.uiState.value.editingPhoto
+        assertEquals("file:///cache/shared/b.jpg", editing?.imageUri)
+        assertNotEquals(firstSession, editing?.id)
+        assertEquals(
+            "겨울",
+            viewModel.captionState.text
+                .toString(),
+        )
+    }
+
+    @Test
+    fun `제출 중에는 공유 사진을 받지 않는다`() = runTest {
+        // Given 사진을 고르고 제출 중인 업로드 화면
+        // When  공유 사진 file:///cache/shared/b.jpg를 받는다
+        // Then  받음 false, 편집 화면 없음
+        val gate = CompletableDeferred<Unit>()
+        postCreationRepository.await = gate
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        val taken = viewModel.takeSharedImage("file:///cache/shared/b.jpg")
+
+        assertFalse(taken)
+        assertNull(viewModel.uiState.value.editingPhoto)
         gate.complete(Unit)
     }
 }

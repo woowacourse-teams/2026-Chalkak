@@ -214,6 +214,16 @@ class PhotoUploadViewModel(
         }
     }
 
+    /**
+     * 업로드 화면에 있을 때 다른 앱에서 공유한 사진을 받아 사진을 고른 것처럼 편집을 시작한다. 받았으면 true다.
+     * 적어 둔 글은 그대로 두고, 편집 중이던 사진은 공유한 사진으로 바뀐다. 제출 중이면 받지 않는다.
+     */
+    fun takeSharedImage(image: String): Boolean {
+        if (_uiState.value.isSubmitting) return false
+        onImageSelected(image)
+        return true
+    }
+
     fun onPhotoClick() {
         val state = _uiState.value
         if (state.isSubmitting || !isPhotoEditEnabled()) return

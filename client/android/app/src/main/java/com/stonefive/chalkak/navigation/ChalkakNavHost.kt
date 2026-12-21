@@ -244,7 +244,7 @@ fun ChalkakNavHost(
         // 바로 앞에서 이동했으면 수집한 화면이 늦을 수 있어 지금 화면을 직접 본다.
         val destination = navController.currentBackStackEntry?.destination ?: return@LaunchedEffect
         if (destination.isSignInFlow()) return@LaunchedEffect
-        // 업로드 중에 새로 공유하면 쓰던 업로드를 마친 뒤(화면을 나가면) 확인한다. 제출 결과와 편집 화면을 덮어쓰지 않는다.
+        // 업로드 화면이면 그 화면이 사진을 받아 편집을 시작한다(PhotoUploadRoute). 업로드 완료 화면이면 끝난 뒤 확인한다.
         if (destination.isPhotoUploadFlow()) return@LaunchedEffect
         if (sessionState != UserSessionState.Guest && sessionState !is UserSessionState.Authenticated) {
             return@LaunchedEffect
@@ -1008,6 +1008,11 @@ fun ChalkakNavHost(
                     },
                     onReauthenticationRequired = onReauthenticationRequired,
                     sharedImage = upload.sharedImage,
+                    // 맨 위에 있는 업로드 화면만 새로 공유한 사진을 받는다.
+                    incomingSharedImage = pendingSharedImage.takeIf {
+                        currentBackStackEntry?.id == backStackEntry.id
+                    },
+                    onIncomingSharedImageTaken = pendingSharedPhoto::consume,
                     onSubmitted = { submission ->
                         navController.navigate(
                             PhotoUploadSuccess(
