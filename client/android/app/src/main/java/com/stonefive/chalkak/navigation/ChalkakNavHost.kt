@@ -244,6 +244,8 @@ fun ChalkakNavHost(
         // 바로 앞에서 이동했으면 수집한 화면이 늦을 수 있어 지금 화면을 직접 본다.
         val destination = navController.currentBackStackEntry?.destination ?: return@LaunchedEffect
         if (destination.isSignInFlow()) return@LaunchedEffect
+        // 업로드 중에 새로 공유하면 쓰던 업로드를 마친 뒤(화면을 나가면) 확인한다. 제출 결과와 편집 화면을 덮어쓰지 않는다.
+        if (destination.isPhotoUploadFlow()) return@LaunchedEffect
         if (sessionState != UserSessionState.Guest && sessionState !is UserSessionState.Authenticated) {
             return@LaunchedEffect
         }
@@ -252,7 +254,22 @@ fun ChalkakNavHost(
 
     LaunchedEffect(photoUploadEntryGateUiState.sharedPhotoEntry) {
         when (val entry = photoUploadEntryGateUiState.sharedPhotoEntry ?: return@LaunchedEffect) {
-            is SharedPhotoEntry.Open -> navController.navigateToPhotoUpload(entry.topicDate, entry.image)
+            is SharedPhotoEntry.Open -> {
+                val destination = navController.currentBackStackEntry?.destination
+                val canOpen = destination != null &&
+                    !destination.isSignInFlow() &&
+                    !destination.isPhotoUploadFlow() &&
+                    sessionState is UserSessionState.Authenticated
+                if (canOpen) {
+                    navController.navigateToPhotoUpload(entry.topicDate, entry.image)
+                    photoUploadEntryGateViewModel.onSharedPhotoUploadOpened(entry.image)
+                } else {
+                    // 확인하는 사이 로그인·업로드 화면으로 바뀌었거나 로그인이 풀렸으면 이 결과는 버린다.
+                    // 사진은 남아 있어 그 화면이 끝나면 지금 세션으로 다시 확인한다.
+                    photoUploadEntryGateViewModel.onSharedPhotoEntryHandled()
+                }
+                return@LaunchedEffect
+            }
 
             SharedPhotoEntry.Unavailable -> navController.navigate(Home) {
                 popUpTo<Home> { inclusive = false }
@@ -1382,6 +1399,9 @@ private fun NavHostController.navigateToPhotoUpload(
 // 로그인·약관·첫 서명 화면. 푸시와 공유 사진은 이 화면들이 끝날 때까지 기다린다.
 private fun NavDestination.isSignInFlow(): Boolean =
     hasRoute<Login>() || hasRoute<Terms>() || hasRoute<OnboardingSignature>() || hasRoute<OnboardingSignaturePreview>()
+
+// 업로드·업로드 완료 화면. 공유 사진은 이 화면들이 끝날 때까지 기다린다.
+private fun NavDestination.isPhotoUploadFlow(): Boolean = hasRoute<PhotoUpload>() || hasRoute<PhotoUploadSuccess>()
 
 // Both sides must settle together before Navigation resumes the returning screen's input.
 private fun NavDestination.popFadeDurationMillis(): Int = if (hasRoute<Feed>() || hasRoute<FeedById>()) {

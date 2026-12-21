@@ -3,7 +3,6 @@ package com.stonefive.chalkak
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -11,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.lifecycleScope
 import com.stonefive.chalkak.core.analytics.AnalyticsTracker
 import com.stonefive.chalkak.core.appupdate.AppUpdateGateway
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
@@ -20,7 +18,7 @@ import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStor
 import com.stonefive.chalkak.core.notification.restoreFrom
 import com.stonefive.chalkak.core.notification.saveTo
 import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
-import com.stonefive.chalkak.core.share.copySharedImageToCache
+import com.stonefive.chalkak.core.share.SharedImageImporter
 import com.stonefive.chalkak.core.share.restoreFrom
 import com.stonefive.chalkak.core.share.saveTo
 import com.stonefive.chalkak.core.share.sharedImageUriOf
@@ -30,9 +28,6 @@ import com.stonefive.chalkak.feature.versiongate.VersionGateStatus
 import com.stonefive.chalkak.feature.versiongate.VersionGateViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -50,6 +45,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var pendingSharedPhoto: PendingSharedPhotoStore
+
+    @Inject
+    lateinit var sharedImageImporter: SharedImageImporter
 
     @Inject
     lateinit var pushDeviceRegistrar: PushDeviceRegistrar
@@ -138,16 +136,6 @@ class MainActivity : ComponentActivity() {
 
     // 공유받은 URI의 읽기 권한은 이 화면이 살아 있는 동안만 보장돼서 받는 즉시 앱 캐시로 복사해 둔다.
     private fun receiveSharedImage(intent: Intent?) {
-        val source = sharedImageUriOf(intent, packageName) ?: return
-        lifecycleScope.launch {
-            val copied = withContext(Dispatchers.IO) { copySharedImageToCache(source) }
-            if (copied == null) {
-                Toast.makeText(this@MainActivity, SHARED_IMAGE_LOAD_FAILED_MESSAGE, Toast.LENGTH_SHORT).show()
-            } else {
-                pendingSharedPhoto.enqueue(copied.toString())
-            }
-        }
+        sharedImageUriOf(intent, packageName)?.let(sharedImageImporter::import)
     }
 }
-
-private const val SHARED_IMAGE_LOAD_FAILED_MESSAGE = "사진을 불러오지 못했어요."

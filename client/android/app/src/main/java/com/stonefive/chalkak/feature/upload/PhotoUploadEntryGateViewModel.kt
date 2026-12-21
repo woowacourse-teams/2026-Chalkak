@@ -76,7 +76,8 @@ class PhotoUploadEntryGateViewModel(
 
     /**
      * 다른 앱에서 공유받은 사진으로 업로드를 연다. 결과는 [PhotoUploadEntryGateUiState.sharedPhotoEntry]에 남긴다.
-     * 로그인이 필요하면 공유 사진을 남겨 두어 로그인한 뒤 이어서 연다. 그 밖에는 결과가 정해질 때 공유 사진을 비운다.
+     * 로그인이 필요하면 공유 사진을 남겨 두어 로그인한 뒤 이어서 연다. 업로드를 열 때는 화면을 연 뒤
+     * [onSharedPhotoUploadOpened]에서 비우고, 열 수 없으면 결과가 정해질 때 비운다.
      */
     fun openSharedPhotoUpload(image: String) {
         val state = _uiState.value
@@ -95,22 +96,35 @@ class PhotoUploadEntryGateViewModel(
         _uiState.update { it.copy(isChecking = true) }
         viewModelScope.launch(launchContext) {
             val result = repository.getTodayPostStatus()
-            val entry = when (result) {
-                is TodayPostStatusResult.Success ->
-                    if (result.value.isPosted) {
-                        showToast(ALREADY_POSTED_MESSAGE)
-                        SharedPhotoEntry.Unavailable
-                    } else {
-                        SharedPhotoEntry.Open(topicDate = result.value.topicDate, image = image)
-                    }
+            // 확인하는 사이 로그인이 풀렸으면 이전 세션의 응답으로 열지 않는다.
+            val entry = if (sessionState.value !is UserSessionState.Authenticated) {
+                showToast(PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE)
+                SharedPhotoEntry.LoginRequired
+            } else {
+                when (result) {
+                    is TodayPostStatusResult.Success ->
+                        if (result.value.isPosted) {
+                            showToast(ALREADY_POSTED_MESSAGE)
+                            SharedPhotoEntry.Unavailable
+                        } else {
+                            SharedPhotoEntry.Open(topicDate = result.value.topicDate, image = image)
+                        }
 
-                is TodayPostStatusResult.Failure -> sharedEntryOf(result.reason)
+                    is TodayPostStatusResult.Failure -> sharedEntryOf(result.reason)
+                }
             }
-            if (entry != SharedPhotoEntry.LoginRequired) pendingSharedPhoto.consume(image)
+            if (entry == SharedPhotoEntry.Unavailable) pendingSharedPhoto.consume(image)
             _uiState.update { it.copy(isChecking = false, sharedPhotoEntry = entry) }
         }
     }
 
+    /** 공유 사진으로 업로드 화면을 연 뒤 부른다. 사진을 먼저 비워 같은 사진으로 다시 확인하지 않게 한다. */
+    fun onSharedPhotoUploadOpened(image: String) {
+        pendingSharedPhoto.consume(image)
+        _uiState.update { it.copy(sharedPhotoEntry = null) }
+    }
+
+    /** 진입 결과를 처리했거나 지금 열 수 없어 버릴 때 부른다. 남아 있는 공유 사진은 다음에 다시 확인한다. */
     fun onSharedPhotoEntryHandled() {
         _uiState.update { it.copy(sharedPhotoEntry = null) }
     }

@@ -268,7 +268,53 @@ class PhotoUploadEntryGateViewModelTest {
             viewModel.uiState.value.sharedPhotoEntry,
         )
         assertEquals(null, viewModel.uiState.value.pendingMessage)
-        assertEquals(null, store.pending.value)
+        // 화면을 열기 전에는 남겨 둔다. 그 사이 프로세스가 끝나도 복원한 뒤 다시 연다.
+        assertEquals(SHARED_IMAGE, store.pending.value)
+    }
+
+    @Test
+    fun `공유 사진으로 업로드를 연 뒤에 대기 중인 공유 사진을 비운다`() = runTest {
+        // Given 공유 사진 a.jpg로 업로드 열기 결과가 난 상태
+        // When  업로드 화면을 열었다고 알린다
+        // Then  대기 중인 공유 사진 null, 진입 결과 null
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+            pendingSharedPhoto = store,
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        viewModel.onSharedPhotoUploadOpened(SHARED_IMAGE)
+
+        assertNull(store.pending.value)
+        assertNull(viewModel.uiState.value.sharedPhotoEntry)
+    }
+
+    @Test
+    fun `공유 진입을 확인하는 동안 로그인이 풀리면 로그인 필요 결과가 되고 공유 사진은 남긴다`() = runTest {
+        // Given 로그인 상태로 확인 시작, 응답 전에 세션이 Guest로 바뀜, 응답은 isPosted=false
+        // When  응답이 도착한다
+        // Then  진입 결과 로그인 이동, 토스트 "게시물을 추가하려면 로그인이 필요해요", 대기 중인 공유 사진 a.jpg 그대로
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false))
+        val gate = CompletableDeferred<Unit>().also { repository.await = it }
+        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-id"))
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = PhotoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = session,
+            pendingSharedPhoto = store,
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        session.value = UserSessionState.Guest
+        gate.complete(Unit)
+
+        assertEquals(SharedPhotoEntry.LoginRequired, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(
+            PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE,
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SHARED_IMAGE, store.pending.value)
     }
 
     @Test

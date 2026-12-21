@@ -66,6 +66,23 @@ class SharedImageIntentTest {
 
         assertEquals(listOf(null, null), intents.map { sharedImageUriOf(it, APP_PACKAGE) })
     }
+
+    @Test
+    fun `사용자 번호를 붙이거나 authority가 없는 content URI는 무시한다`() {
+        // Given ACTION_SEND image/jpeg인데 EXTRA_STREAM이
+        //       content://0@com.stonefive.chalkak.fileprovider/photo-upload/a.jpg (사용자 번호를 붙인 자체 FileProvider) /
+        //       content:///a.jpg (authority 없음)
+        // When  인텐트를 해석한다
+        // Then  둘 다 null
+        val intents = listOf(
+            "content://0@com.stonefive.chalkak.fileprovider/photo-upload/a.jpg",
+            "content:///a.jpg",
+        ).map { uri ->
+            Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+        }
+
+        assertEquals(listOf(null, null), intents.map { sharedImageUriOf(it, APP_PACKAGE) })
+    }
 }
 
 private const val APP_PACKAGE = "com.stonefive.chalkak"

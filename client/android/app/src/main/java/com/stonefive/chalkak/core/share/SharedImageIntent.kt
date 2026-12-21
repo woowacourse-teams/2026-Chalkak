@@ -21,7 +21,12 @@ fun sharedImageUriOf(
     if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
     val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return null
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
-    if (uri.authority?.startsWith(appPackageName) != false) return null
+    // content://0@<authority>처럼 사용자 번호를 붙여도 같은 provider로 열려서 번호를 떼고 본다.
+    val authority = uri.authority
+        ?.substringAfterLast('@')
+        ?.takeIf { it.isNotEmpty() }
+        ?: return null
+    if (authority.startsWith(appPackageName)) return null
     return uri
 }
 
