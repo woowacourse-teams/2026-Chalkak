@@ -1283,7 +1283,8 @@ struct ContentView: View {
                 try await apiClient.withdraw()
                 if let userID { InstagramConsentPreferenceStore.remove(userID: userID) }
                 KeychainSessionStore.delete()
-            }
+            },
+            waitForDialogDismissal: { await SystemAlertDismissal.wait() }
         )
     }
 
