@@ -845,9 +845,12 @@ struct ContentView: View {
     }
 
     // 작성 중인 화면을 닫지 않도록, 홈이 보이고 다른 전체 화면이 없을 때만 푸시의 화면으로 이동한다.
+    // 업로드 화면은 다 내려가 onDismiss에서 ViewModel을 비운 뒤에 닫힌 것으로 본다.
+    // 내려가는 동안 새 업로드를 열면 늦게 불린 onDismiss가 새 화면의 ViewModel까지 비운다.
     private var canOpenPushDestination: Bool {
         route == .main
             && !isPhotoUploadPresented
+            && photoUploadViewModel == nil
             && !isFeedbackPresented
             && selectedLegalDocument == nil
             && feedNativePresentationIDs.isEmpty
