@@ -7,9 +7,11 @@ nonisolated struct SharedPhotoStore: Sendable {
     /// 공유 확장이 사진을 맡긴 뒤 앱을 여는 주소.
     static let openURL = URL(string: "chalkak://share-photo")!
 
-    /// 맡긴 사진 한 장. 파일 이름으로 같은 사진인지 구분한다.
+    /// 맡긴 사진 한 장과, 그 사진을 고를 때 폴더에 있던 사진 파일들.
+    /// 꺼내거나 지울 때 그때 본 파일만 지워서, 이후에 맡긴 사진은 기기 시간과 관계없이 남는다.
     struct Photo: Equatable, Sendable {
         fileprivate let url: URL
+        fileprivate let observedURLs: [URL]
     }
 
     private static let fileNamePrefix = "shared-photo-"
@@ -31,7 +33,8 @@ nonisolated struct SharedPhotoStore: Sendable {
 
     /// 가장 최근에 맡긴 사진.
     var latest: Photo? {
-        photoURLs().last.map(Photo.init)
+        let urls = photoURLs()
+        return urls.last.map { Photo(url: $0, observedURLs: urls) }
     }
 
     var hasPhoto: Bool {
@@ -42,25 +45,24 @@ nonisolated struct SharedPhotoStore: Sendable {
     /// 앱이 꺼내거나 지우는 중인 사진을 덮지 않으려고 같은 경로를 다시 쓰지 않는다.
     func save(_ data: Data) throws {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
-        // 이름 순서가 맡긴 순서가 되도록 시각을 앞에 고정 길이로 둔다.
+        // 이름 순서가 대개 맡긴 순서가 되도록 시각을 앞에 고정 길이로 둔다. 순서는 최근 사진을 고를 때만 쓴다.
         let nanoseconds = clock_gettime_nsec_np(CLOCK_REALTIME)
         let name = Self.fileNamePrefix + String(format: "%020llu", nanoseconds) + "-" + UUID().uuidString
         try data.write(to: directory.appendingPathComponent(name, isDirectory: false), options: .atomic)
     }
 
-    /// 그 사진을 꺼낸다. 그 사진과 그보다 먼저 맡긴 사진은 지우고, 뒤에 맡긴 사진은 남긴다.
+    /// 그 사진을 꺼낸다. 그 사진을 고를 때 있던 사진은 지우고, 뒤에 맡긴 사진은 남긴다.
     /// 없거나 비어 있으면 nil.
     func take(_ photo: Photo) -> Data? {
         let data = try? Data(contentsOf: photo.url)
-        remove(through: photo)
+        remove(photo)
         guard let data, !data.isEmpty else { return nil }
         return data
     }
 
-    /// 그 사진과 그보다 먼저 맡긴 사진을 지운다. 뒤에 맡긴 사진은 남긴다.
-    func remove(through photo: Photo) {
-        let last = photo.url.lastPathComponent
-        for url in photoURLs() where url.lastPathComponent <= last {
+    /// 그 사진을 고를 때 있던 사진을 지운다. 뒤에 맡긴 사진은 남긴다.
+    func remove(_ photo: Photo) {
+        for url in photo.observedURLs {
             try? FileManager.default.removeItem(at: url)
         }
     }

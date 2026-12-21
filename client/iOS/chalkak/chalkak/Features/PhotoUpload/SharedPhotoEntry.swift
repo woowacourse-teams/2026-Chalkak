@@ -55,7 +55,7 @@ struct SharedPhotoEntry {
             return .none
         case .alreadyPosted, .noActiveTopic, .suspended, .failed:
             // 앱을 다시 열 때마다 같은 안내가 뜨지 않도록 사진을 버린다.
-            store.remove(through: photo)
+            store.remove(photo)
             return .showHome(message: outcome.message ?? "")
         }
     }

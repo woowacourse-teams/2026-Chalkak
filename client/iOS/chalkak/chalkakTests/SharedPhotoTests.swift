@@ -62,6 +62,24 @@ struct SharedPhotoStoreTests {
         #expect(store.latest.flatMap(store.take) == Data([0x0B]))
     }
 
+    @Test("고른 뒤 맡긴 사진은 이름 순서가 앞서도 남긴다")
+    func keepsPhotoSavedAfterSelectionEvenIfOrderedEarlier() throws {
+        // Given 사진 A(이름 shared-photo-9…)를 앱이 고른 뒤, 기기 시간이 뒤로 가서 이름이 앞서는 사진 B(shared-photo-0…) [0x0B]가 맡겨짐
+        let directory = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SharedPhotoStore(directory: directory)
+        try Data([0x0A]).write(to: directory.appendingPathComponent("shared-photo-99999999999999999999-a"))
+        let photoA = try #require(store.latest)
+        try Data([0x0B]).write(to: directory.appendingPathComponent("shared-photo-00000000000000000001-b"))
+
+        // When  앱이 A를 꺼낸다
+        let taken = store.take(photoA)
+
+        // Then  [0x0A]를 받고, B [0x0B]는 남는다
+        #expect(taken == Data([0x0A]))
+        #expect(store.latest.flatMap(store.take) == Data([0x0B]))
+    }
+
     @Test("공유 열기 URL만 공유 진입으로 본다")
     func recognizesOnlyShareURL() {
         // Given chalkak://share-photo / kakao1234://oauth / https://chalkak.app
