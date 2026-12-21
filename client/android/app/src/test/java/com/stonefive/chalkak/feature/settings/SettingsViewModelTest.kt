@@ -187,15 +187,42 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `회원탈퇴 확인 시 회원탈퇴 API를 호출한다`() = runTest {
+    fun `회원탈퇴 첫 확인은 API를 호출하지 않고 최종 확인 다이얼로그를 띄운다`() = runTest {
         authRepository.setAuthenticated()
         val viewModel = createViewModel()
 
         viewModel.showWithdrawDialog()
         viewModel.confirmAccountAction()
 
+        assertEquals(SettingsAccountDialog.WITHDRAW_FINAL, viewModel.uiState.value.accountDialog)
+        assertFalse(userRepository.withdrawCalled)
+    }
+
+    @Test
+    fun `회원탈퇴 최종 확인 시 회원탈퇴 API를 호출한다`() = runTest {
+        authRepository.setAuthenticated()
+        val viewModel = createViewModel()
+
+        viewModel.showWithdrawDialog()
+        viewModel.confirmAccountAction()
+        viewModel.confirmAccountAction()
+
+        assertEquals(null, viewModel.uiState.value.accountDialog)
         assertTrue(userRepository.withdrawCalled)
         assertEquals(UserSessionState.SignedOut, authRepository.sessionState.value)
+    }
+
+    @Test
+    fun `회원탈퇴 최종 확인을 취소하면 API를 호출하지 않는다`() = runTest {
+        authRepository.setAuthenticated()
+        val viewModel = createViewModel()
+
+        viewModel.showWithdrawDialog()
+        viewModel.confirmAccountAction()
+        viewModel.dismissAccountDialog()
+
+        assertEquals(null, viewModel.uiState.value.accountDialog)
+        assertFalse(userRepository.withdrawCalled)
     }
 
     @Test

@@ -8,6 +8,7 @@ final class SettingsViewModel {
     typealias SignatureLoader = @MainActor @Sendable () async throws -> URL?
     typealias SignatureUpdater = @MainActor @Sendable (Data) async throws -> URL
     typealias AccountAction = @MainActor @Sendable () async throws -> Void
+    typealias DialogDismissalWaiter = @MainActor @Sendable () async -> Void
 
     private(set) var viewState: SettingsViewState
     private(set) var event: SettingsEvent?
@@ -17,6 +18,7 @@ final class SettingsViewModel {
     private let updateSignatureHandler: SignatureUpdater
     private let logout: AccountAction
     private let withdraw: AccountAction
+    private let waitForDialogDismissal: DialogDismissalWaiter
     private var isLoadingSignature = false
     private var signatureRevision = 0
 
@@ -28,7 +30,8 @@ final class SettingsViewModel {
             throw SettingsAPIError.configuration
         },
         logout: @escaping AccountAction = {},
-        withdraw: @escaping AccountAction = {}
+        withdraw: @escaping AccountAction = {},
+        waitForDialogDismissal: @escaping DialogDismissalWaiter = {}
     ) {
         viewState = initialState ?? SettingsViewState()
         self.isAuthenticated = isAuthenticated
@@ -36,6 +39,7 @@ final class SettingsViewModel {
         updateSignatureHandler = updateSignature
         self.logout = logout
         self.withdraw = withdraw
+        self.waitForDialogDismissal = waitForDialogDismissal
     }
 
     func load() async {
@@ -106,18 +110,24 @@ final class SettingsViewModel {
               !viewState.isAccountActionInProgress
         else { return }
 
+        let action: AccountAction
+        switch dialog {
+        case .logout:
+            action = logout
+        case .withdraw:
+            await presentWithdrawFinalDialog()
+            return
+        case .withdrawFinal:
+            action = withdraw
+        }
+
         if viewState.accountDialog == dialog {
             viewState.accountDialog = nil
         }
         viewState.isAccountActionInProgress = true
 
         do {
-            switch dialog {
-            case .logout:
-                try await logout()
-            case .withdraw:
-                try await withdraw()
-            }
+            try await action()
             await finishSignedOut()
         } catch SettingsAPIError.unauthorized {
             await finishSignedOut()
@@ -127,6 +137,20 @@ final class SettingsViewModel {
             viewState.isAccountActionInProgress = false
             publish(.showMessage("요청을 처리하지 못했어요. 다시 시도해 주세요."))
         }
+    }
+
+    /// 첫 회원탈퇴 확인에서는 탈퇴하지 않고 최종 확인 alert로 넘어간다.
+    /// 시스템 alert가 닫히는 도중에 다음 alert를 띄우면 iOS가 표시를 무시하고 상태만 남아
+    /// 이후 회원탈퇴 버튼도 반응하지 않는다. 첫 alert가 닫히는 즉시 최종 확인을 띄운다.
+    private func presentWithdrawFinalDialog() async {
+        if viewState.accountDialog == .withdraw {
+            viewState.accountDialog = nil
+        }
+
+        await waitForDialogDismissal()
+
+        guard viewState.accountDialog == nil, !viewState.isAccountActionInProgress else { return }
+        viewState.accountDialog = .withdrawFinal
     }
 
     func consumeEvent() {

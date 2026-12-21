@@ -85,11 +85,22 @@ class SettingsViewModel(
 
     fun confirmAccountAction() {
         val accountDialog = _uiState.value.accountDialog ?: return
-        _uiState.update { it.copy(accountDialog = null) }
 
         when (accountDialog) {
-            SettingsAccountDialog.LOGOUT -> clearProfile(authRepository::logout)
-            SettingsAccountDialog.WITHDRAW -> clearProfile(userRepository::withdraw)
+            SettingsAccountDialog.LOGOUT -> {
+                dismissAccountDialog()
+                clearProfile(authRepository::logout)
+            }
+
+            // 첫 확인에서는 탈퇴하지 않고 최종 확인 다이얼로그로 넘어간다.
+            SettingsAccountDialog.WITHDRAW -> _uiState.update {
+                it.copy(accountDialog = SettingsAccountDialog.WITHDRAW_FINAL)
+            }
+
+            SettingsAccountDialog.WITHDRAW_FINAL -> {
+                dismissAccountDialog()
+                clearProfile(userRepository::withdraw)
+            }
         }
     }
 

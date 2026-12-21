@@ -253,21 +253,30 @@ private val SettingsAccountDialog.title: String
     get() = when (this) {
         SettingsAccountDialog.LOGOUT -> "로그아웃"
         SettingsAccountDialog.WITHDRAW -> "회원탈퇴"
+        SettingsAccountDialog.WITHDRAW_FINAL -> "회원탈퇴"
     }
 
 private val SettingsAccountDialog.message: String
     get() = when (this) {
         SettingsAccountDialog.LOGOUT -> "정말 로그아웃 하시겠습니까?"
-        SettingsAccountDialog.WITHDRAW -> "정말 회원탈퇴 하시겠습니까?"
+        SettingsAccountDialog.WITHDRAW -> "계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요."
+        SettingsAccountDialog.WITHDRAW_FINAL -> "정말 회원탈퇴 하시겠습니까?"
     }
 
 private val SettingsAccountDialog.confirmText: String
-    get() = title
+    get() = when (this) {
+        SettingsAccountDialog.LOGOUT -> "로그아웃"
+        SettingsAccountDialog.WITHDRAW -> "회원탈퇴"
+        SettingsAccountDialog.WITHDRAW_FINAL -> "탈퇴하기"
+    }
 
 private val SettingsAccountDialog.confirmStyle: ChalkakConfirmDialogStyle
     get() = when (this) {
         SettingsAccountDialog.LOGOUT -> ChalkakConfirmDialogStyle.PRIMARY
-        SettingsAccountDialog.WITHDRAW -> ChalkakConfirmDialogStyle.DESTRUCTIVE
+
+        SettingsAccountDialog.WITHDRAW,
+        SettingsAccountDialog.WITHDRAW_FINAL,
+        -> ChalkakConfirmDialogStyle.DESTRUCTIVE
     }
 
 private val AccountDialogWidth = 317.dp

@@ -10,7 +10,10 @@ struct SettingsAccountDialogTests {
         #expect(SettingsAccountDialog.logout.title == "로그아웃")
         #expect(SettingsAccountDialog.logout.message == "로그아웃하면 다시 로그인해야 찰칵을 이용할 수 있어요.")
         #expect(SettingsAccountDialog.withdraw.title == "회원탈퇴")
-        #expect(SettingsAccountDialog.withdraw.message == "회원탈퇴하면 계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요.")
+        #expect(SettingsAccountDialog.withdraw.message == "계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요.")
+        #expect(SettingsAccountDialog.withdrawFinal.title == "회원탈퇴")
+        #expect(SettingsAccountDialog.withdrawFinal.message == "정말 회원탈퇴 하시겠습니까?")
+        #expect(SettingsAccountDialog.withdrawFinal.confirmTitle == "탈퇴하기")
     }
 }
 
@@ -168,9 +171,33 @@ struct SettingsViewModelTests {
         viewModel.showWithdrawDialog()
         await viewModel.confirmAccountAction()
 
+        #expect(withdrawCount == 0)
+        #expect(viewModel.viewState.accountDialog == .withdrawFinal)
+
+        await viewModel.confirmAccountAction()
+
         #expect(withdrawCount == 1)
+        #expect(viewModel.viewState.accountDialog == nil)
         #expect(!viewModel.viewState.isLoggedIn)
         #expect(viewModel.event == .signedOut)
+    }
+
+    @Test("회원탈퇴 최종 확인을 취소하면 탈퇴하지 않는다")
+    func cancelsWithdrawalAtFinalConfirmation() async {
+        var withdrawCount = 0
+        let viewModel = SettingsViewModel(
+            initialState: SettingsViewState(isLoading: false, isLoggedIn: true),
+            isAuthenticated: { true },
+            withdraw: { withdrawCount += 1 }
+        )
+
+        viewModel.showWithdrawDialog()
+        await viewModel.confirmAccountAction(for: .withdraw)
+        viewModel.dismissAccountDialog()
+
+        #expect(withdrawCount == 0)
+        #expect(viewModel.viewState.accountDialog == nil)
+        #expect(viewModel.viewState.isLoggedIn)
     }
 
     @Test("계정 작업 실패는 로그인 상태를 유지한다")
@@ -182,6 +209,7 @@ struct SettingsViewModelTests {
         )
 
         viewModel.showWithdrawDialog()
+        await viewModel.confirmAccountAction()
         await viewModel.confirmAccountAction()
 
         #expect(viewModel.viewState.isLoggedIn)
