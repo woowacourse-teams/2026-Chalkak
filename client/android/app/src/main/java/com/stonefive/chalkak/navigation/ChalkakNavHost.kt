@@ -92,6 +92,7 @@ import com.stonefive.chalkak.feature.upload.PhotoUploadEntryGateViewModel
 import com.stonefive.chalkak.feature.upload.PhotoUploadRoute
 import com.stonefive.chalkak.feature.upload.PhotoUploadSuccessContent
 import com.stonefive.chalkak.feature.upload.PhotoUploadSuccessScreen
+import com.stonefive.chalkak.feature.upload.SharedPhotoEntry
 import com.stonefive.chalkak.feature.web.WebPageRoute
 import dagger.hilt.android.EntryPointAccessors
 import java.time.LocalDate
@@ -120,6 +121,9 @@ fun ChalkakNavHost(
         .collectAsStateWithLifecycle()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val pendingNotificationPush by pendingNotificationNavigation.pending
+        .collectAsStateWithLifecycle()
+    val pendingSharedPhoto = dependencies.pendingSharedPhoto()
+    val pendingSharedImage by pendingSharedPhoto.pending
         .collectAsStateWithLifecycle()
     var selectedLegalDocument by remember { mutableStateOf<LegalDocument?>(null) }
     var signaturePreviewPng by rememberSaveable { mutableStateOf<ByteArray?>(null) }
@@ -225,6 +229,59 @@ fun ChalkakNavHost(
         }
     }
 
+    // 공유받은 사진은 푸시처럼 로그인·가입 화면이 끝날 때까지 기다렸다가 업로드 진입을 확인한다.
+    LaunchedEffect(
+        pendingSharedImage,
+        sessionState,
+        currentBackStackEntry?.destination,
+        photoUploadEntryGateUiState.sharedPhotoEntry,
+        photoUploadEntryGateUiState.isChecking,
+    ) {
+        val image = pendingSharedImage ?: return@LaunchedEffect
+        // + 버튼 진입을 확인하는 중이면 끝난 뒤(isChecking이 false로 바뀔 때) 다시 본다.
+        if (photoUploadEntryGateUiState.isChecking) return@LaunchedEffect
+        if (photoUploadEntryGateUiState.sharedPhotoEntry != null) return@LaunchedEffect
+        // 바로 앞에서 이동했으면 수집한 화면이 늦을 수 있어 지금 화면을 직접 본다.
+        val destination = navController.currentBackStackEntry?.destination ?: return@LaunchedEffect
+        if (destination.isSignInFlow()) return@LaunchedEffect
+        // 업로드 화면이면 그 화면이 사진을 받아 편집을 시작한다(PhotoUploadRoute). 업로드 완료 화면이면 끝난 뒤 확인한다.
+        if (destination.isPhotoUploadFlow()) return@LaunchedEffect
+        if (sessionState != UserSessionState.Guest && sessionState !is UserSessionState.Authenticated) {
+            return@LaunchedEffect
+        }
+        photoUploadEntryGateViewModel.openSharedPhotoUpload(image)
+    }
+
+    LaunchedEffect(photoUploadEntryGateUiState.sharedPhotoEntry) {
+        when (val entry = photoUploadEntryGateUiState.sharedPhotoEntry ?: return@LaunchedEffect) {
+            is SharedPhotoEntry.Open -> {
+                val destination = navController.currentBackStackEntry?.destination
+                val canOpen = destination != null &&
+                    !destination.isSignInFlow() &&
+                    !destination.isPhotoUploadFlow() &&
+                    sessionState is UserSessionState.Authenticated
+                if (canOpen) {
+                    navController.navigateToPhotoUpload(entry.topicDate, entry.image)
+                    photoUploadEntryGateViewModel.onSharedPhotoUploadOpened(entry.image)
+                } else {
+                    // 확인하는 사이 로그인·업로드 화면으로 바뀌었거나 로그인이 풀렸으면 이 결과는 버린다.
+                    // 사진은 남아 있어 그 화면이 끝나면 지금 세션으로 다시 확인한다.
+                    photoUploadEntryGateViewModel.onSharedPhotoEntryHandled()
+                }
+                return@LaunchedEffect
+            }
+
+            SharedPhotoEntry.Unavailable -> navController.navigate(Home) {
+                popUpTo<Home> { inclusive = false }
+                launchSingleTop = true
+            }
+
+            // 공유 사진은 남아 있어 로그인하면 이어서 연다.
+            SharedPhotoEntry.LoginRequired -> navigateToLogin()
+        }
+        photoUploadEntryGateViewModel.onSharedPhotoEntryHandled()
+    }
+
     LaunchedEffect(sessionState) {
         reauthenticationNavigator.onSessionChanged(sessionState)
     }
@@ -245,14 +302,7 @@ fun ChalkakNavHost(
     ) {
         val push = pendingNotificationPush ?: return@LaunchedEffect
         if (currentBackStackEntry == null) return@LaunchedEffect
-        val destination = currentBackStackEntry?.destination
-        if (destination?.hasRoute<Login>() == true ||
-            destination?.hasRoute<Terms>() == true ||
-            destination?.hasRoute<OnboardingSignature>() == true ||
-            destination?.hasRoute<OnboardingSignaturePreview>() == true
-        ) {
-            return@LaunchedEffect
-        }
+        if (currentBackStackEntry?.destination?.isSignInFlow() == true) return@LaunchedEffect
         // 둘러보기 중이면 로그인 화면으로 보낸다. 푸시는 남겨 두고 로그인하면 이어서 연다.
         if (sessionState == UserSessionState.Guest) {
             showToast(PUSH_LOGIN_REQUIRED_MESSAGE)
@@ -957,6 +1007,12 @@ fun ChalkakNavHost(
                         navController.popBackStack()
                     },
                     onReauthenticationRequired = onReauthenticationRequired,
+                    sharedImage = upload.sharedImage,
+                    // 맨 위에 있는 업로드 화면만 새로 공유한 사진을 받는다.
+                    incomingSharedImage = pendingSharedImage.takeIf {
+                        currentBackStackEntry?.id == backStackEntry.id
+                    },
+                    onIncomingSharedImageTaken = pendingSharedPhoto::consume,
                     onSubmitted = { submission ->
                         navController.navigate(
                             PhotoUploadSuccess(
@@ -1336,11 +1392,21 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun NavHostController.navigateToPhotoUpload(topicDate: LocalDate) {
-    navigate(PhotoUpload(topicDate = topicDate.toString())) {
+private fun NavHostController.navigateToPhotoUpload(
+    topicDate: LocalDate,
+    sharedImage: String? = null,
+) {
+    navigate(PhotoUpload(topicDate = topicDate.toString(), sharedImage = sharedImage)) {
         launchSingleTop = true
     }
 }
+
+// 로그인·약관·첫 서명 화면. 푸시와 공유 사진은 이 화면들이 끝날 때까지 기다린다.
+private fun NavDestination.isSignInFlow(): Boolean =
+    hasRoute<Login>() || hasRoute<Terms>() || hasRoute<OnboardingSignature>() || hasRoute<OnboardingSignaturePreview>()
+
+// 업로드·업로드 완료 화면. 공유 사진은 이 화면들이 끝날 때까지 기다린다.
+private fun NavDestination.isPhotoUploadFlow(): Boolean = hasRoute<PhotoUpload>() || hasRoute<PhotoUploadSuccess>()
 
 // Both sides must settle together before Navigation resumes the returning screen's input.
 private fun NavDestination.popFadeDurationMillis(): Int = if (hasRoute<Feed>() || hasRoute<FeedById>()) {

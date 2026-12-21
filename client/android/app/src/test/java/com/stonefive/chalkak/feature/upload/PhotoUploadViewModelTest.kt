@@ -35,6 +35,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1396,6 +1398,65 @@ class PhotoUploadViewModelTest {
     }
 
     @Test
+    fun `공유 사진으로 업로드 화면을 열면 그 사진으로 편집 화면이 바로 열린다`() {
+        // Given 사진 편집 사용 설정, 초기 사진 file:///cache/shared/a.jpg
+        // When  업로드 ViewModel을 만든다
+        // Then  editingPhoto.imageUri가 file:///cache/shared/a.jpg
+        val viewModel = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            isPhotoEditEnabled = { true },
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(
+            "file:///cache/shared/a.jpg",
+            viewModel.uiState.value.editingPhoto
+                ?.imageUri,
+        )
+    }
+
+    @Test
+    fun `사진 편집이 꺼져 있으면 공유 사진이 바로 선택된다`() {
+        // Given 사진 편집 사용 안 함, 초기 사진 a.jpg
+        // When  업로드 ViewModel을 만든다
+        // Then  editingPhoto는 null, selectedImage는 a.jpg
+        val viewModel = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            isPhotoEditEnabled = { false },
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(null, viewModel.uiState.value.editingPhoto)
+        assertEquals("file:///cache/shared/a.jpg", viewModel.uiState.value.selectedImage)
+    }
+
+    @Test
+    fun `상태 복원 뒤에는 공유 사진으로 편집 화면을 다시 열지 않는다`() {
+        // Given 초기 사진 a.jpg로 열고 편집을 취소한 뒤 SavedStateHandle로 다시 만든다
+        // When  업로드 ViewModel을 다시 만든다
+        // Then  editingPhoto는 null(편집 화면이 반복해서 뜨지 않음)
+        val handle = SavedStateHandle()
+        val original = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            savedStateHandle = handle,
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+        original.onEditCanceled()
+
+        val restored = PhotoUploadViewModel(
+            postCreationRepository,
+            uploadTopicDate,
+            savedStateHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }),
+            initialImage = "file:///cache/shared/a.jpg",
+        )
+
+        assertEquals(null, restored.uiState.value.editingPhoto)
+    }
+
+    @Test
     fun `게시물 제출이 재인증 필요면 업로드 화면 상태가 재인증 필요가 된다`() = runTest {
         // Given 사진을 고른 업로드 화면, 제출이 ReauthenticationRequired로 실패
         // When  제출
@@ -1507,6 +1568,46 @@ class PhotoUploadViewModelTest {
 
         assertFalse(canClose)
         assertFalse(viewModel.uiState.value.showsDiscardConfirmation)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun `업로드 화면에서 공유 사진을 받으면 적은 제목은 두고 그 사진으로 편집 화면을 연다`() = runTest {
+        // Given 제목 "겨울"을 적고 사진 A(content://media/photo/1) 편집 화면이 열린 업로드 화면
+        // When  공유 사진 file:///cache/shared/b.jpg를 받는다
+        // Then  받음 true, 편집 화면 사진 b.jpg(새 편집 세션), 제목 "겨울" 그대로
+        viewModel.captionState.input("겨울", PhotoUploadCaptionInputTransformation)
+        viewModel.onImageSelected("content://media/photo/1")
+        val firstSession = viewModel.uiState.value.editingPhoto
+            ?.id
+
+        val taken = viewModel.takeSharedImage("file:///cache/shared/b.jpg")
+
+        assertTrue(taken)
+        val editing = viewModel.uiState.value.editingPhoto
+        assertEquals("file:///cache/shared/b.jpg", editing?.imageUri)
+        assertNotEquals(firstSession, editing?.id)
+        assertEquals(
+            "겨울",
+            viewModel.captionState.text
+                .toString(),
+        )
+    }
+
+    @Test
+    fun `제출 중에는 공유 사진을 받지 않는다`() = runTest {
+        // Given 사진을 고르고 제출 중인 업로드 화면
+        // When  공유 사진 file:///cache/shared/b.jpg를 받는다
+        // Then  받음 false, 편집 화면 없음
+        val gate = CompletableDeferred<Unit>()
+        postCreationRepository.await = gate
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        val taken = viewModel.takeSharedImage("file:///cache/shared/b.jpg")
+
+        assertFalse(taken)
+        assertNull(viewModel.uiState.value.editingPhoto)
         gate.complete(Unit)
     }
 }

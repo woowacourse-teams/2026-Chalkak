@@ -17,6 +17,11 @@ import com.stonefive.chalkak.core.notification.NotificationPushData
 import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.core.notification.restoreFrom
 import com.stonefive.chalkak.core.notification.saveTo
+import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
+import com.stonefive.chalkak.core.share.SharedImageImporter
+import com.stonefive.chalkak.core.share.restoreFrom
+import com.stonefive.chalkak.core.share.saveTo
+import com.stonefive.chalkak.core.share.sharedImageUriOf
 import com.stonefive.chalkak.di.PushDeviceRegistrar
 import com.stonefive.chalkak.feature.home.HomeViewModel
 import com.stonefive.chalkak.feature.versiongate.VersionGateStatus
@@ -39,6 +44,12 @@ class MainActivity : ComponentActivity() {
     lateinit var pendingNotificationNavigation: PendingNotificationNavigationStore
 
     @Inject
+    lateinit var pendingSharedPhoto: PendingSharedPhotoStore
+
+    @Inject
+    lateinit var sharedImageImporter: SharedImageImporter
+
+    @Inject
     lateinit var pushDeviceRegistrar: PushDeviceRegistrar
 
     // MainActivity는 ComponentActivity를 상속하므로, 해당 Activity 결과 API는 FragmentActivity를 사용하지 않는다.
@@ -54,8 +65,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
             pendingNotificationNavigation.startWith(NotificationPushData.from(intent))
+            pendingSharedPhoto.startWith(null)
+            receiveSharedImage(intent)
         } else {
             pendingNotificationNavigation.restoreFrom(savedInstanceState)
+            pendingSharedPhoto.restoreFrom(savedInstanceState)
         }
         splashScreen.setKeepOnScreenCondition {
             when (versionGateViewModel.uiState.value.status) {
@@ -102,11 +116,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         enqueueNotificationNavigation(intent)
+        receiveSharedImage(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pendingNotificationNavigation.saveTo(outState)
+        pendingSharedPhoto.saveTo(outState)
     }
 
     override fun onResume() {
@@ -116,5 +132,10 @@ class MainActivity : ComponentActivity() {
 
     private fun enqueueNotificationNavigation(intent: Intent?) {
         NotificationPushData.from(intent)?.let(pendingNotificationNavigation::enqueue)
+    }
+
+    // 공유받은 URI의 읽기 권한은 이 화면이 살아 있는 동안만 보장돼서 받는 즉시 앱 캐시로 복사해 둔다.
+    private fun receiveSharedImage(intent: Intent?) {
+        sharedImageUriOf(intent, packageName)?.let(sharedImageImporter::import)
     }
 }

@@ -112,8 +112,12 @@ data object FeedbackList
 @Serializable
 data class FeedbackDetail(val feedbackId: String)
 
+/** [sharedImage]는 다른 앱에서 공유받아 앱 캐시로 복사한 사진이다. 있으면 그 사진으로 편집 화면을 바로 연다. */
 @Serializable
-data class PhotoUpload(val topicDate: String)
+data class PhotoUpload(
+    val topicDate: String,
+    val sharedImage: String? = null,
+)
 
 @Serializable
 data class PhotoUploadSuccess(

@@ -1,6 +1,7 @@
 package com.stonefive.chalkak.feature.upload
 
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.TodayPostModerationStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatus
@@ -248,7 +249,199 @@ class PhotoUploadEntryGateViewModelTest {
             (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
         )
     }
+
+    @Test
+    fun `공유 사진이 있고 아직 올리지 않았으면 그 사진으로 업로드 진입 상태가 된다`() = runTest {
+        // Given 로그인 상태, today 응답 isPosted=false·topicDate=2026-12-18, 공유 사진 file:///cache/shared/a.jpg
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  진입 결과가 업로드 열기(topicDate=2026-12-18, 사진=file:///cache/shared/a.jpg)
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+            pendingSharedPhoto = store,
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            SharedPhotoEntry.Open(topicDate = LocalDate.of(2026, 12, 18), image = SHARED_IMAGE),
+            viewModel.uiState.value.sharedPhotoEntry,
+        )
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+        // 화면을 열기 전에는 남겨 둔다. 그 사이 프로세스가 끝나도 복원한 뒤 다시 연다.
+        assertEquals(SHARED_IMAGE, store.pending.value)
+    }
+
+    @Test
+    fun `공유 사진으로 업로드를 연 뒤에 대기 중인 공유 사진을 비운다`() = runTest {
+        // Given 공유 사진 a.jpg로 업로드 열기 결과가 난 상태
+        // When  업로드 화면을 열었다고 알린다
+        // Then  대기 중인 공유 사진 null, 진입 결과 null
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+            pendingSharedPhoto = store,
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        viewModel.onSharedPhotoUploadOpened(SHARED_IMAGE)
+
+        assertNull(store.pending.value)
+        assertNull(viewModel.uiState.value.sharedPhotoEntry)
+    }
+
+    @Test
+    fun `공유 진입을 확인하는 동안 다른 사람으로 로그인하면 이전 세션의 응답을 버리고 다시 조회한다`() = runTest {
+        // Given user-a로 확인 시작(첫 응답 isPosted=false), 응답 전에 Guest를 거쳐 user-b로 로그인, 두 번째 응답 isPosted=true
+        // When  첫 응답이 도착한다
+        // Then  조회 2번, 진입 결과 홈 이동, 토스트 "이미 이 주제에 게시물을 작성했어요."
+        val repository = FakePhotoUploadEntryRepository()
+        repository.responses += todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)
+        repository.responses += todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = true)
+        val gate = CompletableDeferred<Unit>().also { repository.await = it }
+        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-a"))
+        val viewModel = PhotoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = session,
+            pendingSharedPhoto = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) },
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        session.value = UserSessionState.Guest
+        session.value = UserSessionState.Authenticated("user-b")
+        gate.complete(Unit)
+
+        assertEquals(2, repository.requestCount)
+        assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(
+            ALREADY_POSTED_MESSAGE,
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+    }
+
+    @Test
+    fun `공유 진입을 확인하는 동안 같은 사람으로 다시 로그인하면 그 응답을 쓴다`() = runTest {
+        // Given user-a로 확인 시작(첫 응답 isPosted=false, topicDate 2026-12-18), 응답 전에 Guest를 거쳐 user-a로 다시 로그인
+        // When  첫 응답이 도착한다
+        // Then  조회 1번, 진입 결과 업로드 열기(2026-12-18, a.jpg)
+        val repository = FakePhotoUploadEntryRepository()
+        repository.responses += todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)
+        val gate = CompletableDeferred<Unit>().also { repository.await = it }
+        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-a"))
+        val viewModel = PhotoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = session,
+            pendingSharedPhoto = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) },
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        session.value = UserSessionState.Guest
+        session.value = UserSessionState.Authenticated("user-a")
+        gate.complete(Unit)
+
+        assertEquals(1, repository.requestCount)
+        assertEquals(
+            SharedPhotoEntry.Open(topicDate = LocalDate.of(2026, 12, 18), image = SHARED_IMAGE),
+            viewModel.uiState.value.sharedPhotoEntry,
+        )
+    }
+
+    @Test
+    fun `공유 진입을 확인하는 동안 로그인이 풀리면 로그인 필요 결과가 되고 공유 사진은 남긴다`() = runTest {
+        // Given 로그인 상태로 확인 시작, 응답 전에 세션이 Guest로 바뀜, 응답은 isPosted=false
+        // When  응답이 도착한다
+        // Then  진입 결과 로그인 이동, 토스트 "게시물을 추가하려면 로그인이 필요해요", 대기 중인 공유 사진 a.jpg 그대로
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false))
+        val gate = CompletableDeferred<Unit>().also { repository.await = it }
+        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-id"))
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = PhotoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = session,
+            pendingSharedPhoto = store,
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        session.value = UserSessionState.Guest
+        gate.complete(Unit)
+
+        assertEquals(SharedPhotoEntry.LoginRequired, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(
+            PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE,
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SHARED_IMAGE, store.pending.value)
+    }
+
+    @Test
+    fun `공유 사진이 있어도 오늘 이미 올렸으면 토스트와 홈 이동 결과가 된다`() = runTest {
+        // Given 로그인 상태, today 응답 isPosted=true
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  토스트 "이미 이 주제에 게시물을 작성했어요."와 진입 결과 홈 이동
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = true)),
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            "이미 이 주제에 게시물을 작성했어요.",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+    }
+
+    @Test
+    fun `공유 진입에서 주제 없음·정지·조회 실패면 해당 토스트와 홈 이동 결과가 된다`() = runTest {
+        // Given today 응답이 NoOpenTopic / Suspended / Network 실패
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  각각 기존 토스트 문구와 진입 결과 홈 이동, 업로드 열기 결과는 없음
+        listOf(
+            TodayPostStatusFailure.NoOpenTopic to NO_OPEN_TOPIC_MESSAGE,
+            TodayPostStatusFailure.Suspended to SUSPENDED_MEMBER_MESSAGE,
+            TodayPostStatusFailure.Network to TODAY_POST_STATUS_ERROR_MESSAGE,
+        ).forEach { (failure, expectedMessage) ->
+            val viewModel = photoUploadEntryGateViewModel(
+                FakePhotoUploadEntryRepository(TodayPostStatusResult.Failure(failure)),
+            )
+
+            viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+            assertEquals(
+                expectedMessage,
+                (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+            )
+            assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+            assertNull(viewModel.uiState.value.uploadableTopicDate)
+        }
+    }
+
+    @Test
+    fun `둘러보기 상태로 공유하면 로그인 필요 토스트를 띄우고 공유 사진은 남겨 둔다`() = runTest {
+        // Given Guest 세션, 대기 중인 공유 사진 a.jpg
+        // When  공유 사진으로 업로드 진입을 확인한다
+        // Then  토스트 "게시물을 추가하려면 로그인이 필요해요", 진입 결과 로그인 이동, 대기 중인 공유 사진은 a.jpg 그대로
+        val repository = FakePhotoUploadEntryRepository()
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = UserSessionState.Guest,
+            pendingSharedPhoto = store,
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            "게시물을 추가하려면 로그인이 필요해요",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SharedPhotoEntry.LoginRequired, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(SHARED_IMAGE, store.pending.value)
+        assertEquals(0, repository.requestCount)
+    }
 }
+
+private const val SHARED_IMAGE = "file:///cache/shared/a.jpg"
 
 private fun todayPostStatus(
     topicDate: LocalDate,
@@ -265,9 +458,11 @@ private fun todayPostStatus(
 private fun photoUploadEntryGateViewModel(
     repository: PhotoUploadEntryRepository,
     sessionState: UserSessionState = UserSessionState.Authenticated("user-id"),
+    pendingSharedPhoto: PendingSharedPhotoStore = PendingSharedPhotoStore(),
 ) = PhotoUploadEntryGateViewModel(
     repository = repository,
     sessionState = MutableStateFlow(sessionState),
+    pendingSharedPhoto = pendingSharedPhoto,
 )
 
 private class FakePhotoUploadEntryRepository(
@@ -283,9 +478,13 @@ private class FakePhotoUploadEntryRepository(
     var requestCount = 0
     var await: CompletableDeferred<Unit>? = null
 
+    // 요청마다 차례로 돌려줄 응답. 요청을 받은 시점에 정해진다. 비면 result를 돌려준다.
+    val responses = ArrayDeque<TodayPostStatusResult>()
+
     override suspend fun getTodayPostStatus(): TodayPostStatusResult {
         requestCount++
+        val response = responses.removeFirstOrNull()
         await?.await()
-        return result
+        return response ?: result
     }
 }
