@@ -258,4 +258,29 @@ extension PhotoUploadViewModelTests {
         try await waitUntil { viewModel.viewState.editRequest != nil }
         #expect(viewModel.viewState.editRequest != nil)
     }
+
+    @Test("편집 화면이 열려 있을 때 공유 사진으로 시작하면 새 편집 요청으로 바뀌고 적은 제목은 남는다")
+    func sharedPhotoReplacesOpenEditRequest() async throws {
+        // Given 제목 "겨울"을 적고 사진 A로 편집 화면이 열린 업로드 ViewModel
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let viewModel = PhotoUploadViewModel(
+            topicDate: PhotoUploadDate.today(),
+            prepareEditImage: { _ in image }
+        )
+        viewModel.handle(.captionChanged("겨울"))
+        viewModel.beginEditing(sourceData: Data([0x0A]))
+        try await waitUntil { viewModel.viewState.editRequest != nil }
+        let first = try #require(viewModel.viewState.editRequest?.id)
+
+        // When  공유 사진 B 데이터로 시작한다
+        viewModel.beginEditing(sourceData: Data([0x0B]))
+
+        // Then  editRequest가 다른 요청으로 바뀌고, 제목은 "겨울" 그대로
+        try await waitUntil { viewModel.viewState.editRequest?.id != first }
+        #expect(viewModel.viewState.editRequest != nil)
+        #expect(viewModel.viewState.caption == "겨울")
+    }
 }

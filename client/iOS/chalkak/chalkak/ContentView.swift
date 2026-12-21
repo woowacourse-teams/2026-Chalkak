@@ -363,6 +363,10 @@ struct ContentView: View {
             handlePendingPushTap()
             handlePendingSharedPhoto()
         }
+        .onChange(of: photoUploadViewModel?.viewState.isSubmitting) { _, isSubmitting in
+            // 제출 중에 공유한 사진은 제출이 실패해 업로드 화면에 남으면 이어서 넣는다.
+            if isSubmitting == false { handlePendingSharedPhoto() }
+        }
         .onChange(of: sharedPhotoRouter.requestCount, initial: true) { _, count in
             if count > 0 { hasUnhandledShareRequest = true }
             handlePendingSharedPhoto()
@@ -1009,6 +1013,7 @@ struct ContentView: View {
     }
 
     /// 공유 확장이 맡긴 사진이 있으면 + 버튼과 같은 진입 확인을 거쳐 업로드를 연다.
+    /// 업로드 화면이 열려 있으면 그 화면에 사진만 넣는다.
     /// 로그인·약관·업로드 완료 화면이나 다른 전체 화면이 떠 있으면 끝날 때까지 기다린다.
     /// 아직 처리하지 않은 공유 요청이 있을 때만 비로그인 상태를 안내한다.
     /// 앱 활성화·화면 전환으로 다시 확인할 때는 둘러보기 중인 사람을 로그인으로 보내지 않는다.
@@ -1031,6 +1036,10 @@ struct ContentView: View {
             return
         case .main:
             break
+        }
+        if isPhotoUploadPresented, let photoUploadViewModel {
+            takeSharedPhoto(photo, from: store, into: photoUploadViewModel)
+            return
         }
         guard canOpenPushDestination else { return }
 
@@ -1057,6 +1066,19 @@ struct ContentView: View {
                 handlePendingSharedPhoto()
             }
         }
+    }
+
+    /// 열려 있는 업로드 화면에 공유 사진만 넣고 편집 화면을 연다. 적어 둔 글은 그대로 둔다.
+    /// 게시 여부는 이 화면을 열 때 이미 확인했다. 제출 중이면 제출이 끝난 뒤에 넣는다.
+    private func takeSharedPhoto(
+        _ photo: SharedPhotoStore.Photo,
+        from store: SharedPhotoStore,
+        into viewModel: PhotoUploadViewModel
+    ) {
+        guard !viewModel.viewState.isSubmitting else { return }
+        hasUnhandledShareRequest = false
+        guard let data = store.take(photo) else { return }
+        viewModel.beginEditing(sourceData: data)
     }
 
     /// 꺼낸 사진을 다시 맡긴다. 그사이 새로 공유한 사진이 있으면 새 사진을 남긴다.
