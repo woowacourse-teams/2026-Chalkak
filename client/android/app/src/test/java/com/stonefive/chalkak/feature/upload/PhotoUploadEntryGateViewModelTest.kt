@@ -291,6 +291,34 @@ class PhotoUploadEntryGateViewModelTest {
     }
 
     @Test
+    fun `공유 진입을 확인하는 동안 다시 로그인하면 이전 세션의 응답을 버리고 다시 조회한다`() = runTest {
+        // Given 로그인 상태로 확인 시작(첫 응답 isPosted=false), 응답 전에 Guest를 거쳐 다시 로그인, 다시 조회하면 isPosted=true
+        // When  응답이 도착한다
+        // Then  조회 2번, 진입 결과 홈 이동, 토스트 "이미 이 주제에 게시물을 작성했어요."
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false))
+        val gate = CompletableDeferred<Unit>().also { repository.await = it }
+        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-id"))
+        val viewModel = PhotoUploadEntryGateViewModel(
+            repository = repository,
+            sessionState = session,
+            pendingSharedPhoto = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) },
+        )
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        session.value = UserSessionState.Guest
+        session.value = UserSessionState.Authenticated("user-id")
+        repository.result = todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = true)
+        gate.complete(Unit)
+
+        assertEquals(2, repository.requestCount)
+        assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+        assertEquals(
+            ALREADY_POSTED_MESSAGE,
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+    }
+
+    @Test
     fun `공유 진입을 확인하는 동안 로그인이 풀리면 로그인 필요 결과가 되고 공유 사진은 남긴다`() = runTest {
         // Given 로그인 상태로 확인 시작, 응답 전에 세션이 Guest로 바뀜, 응답은 isPosted=false
         // When  응답이 도착한다

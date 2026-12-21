@@ -14,9 +14,13 @@ import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -95,9 +99,9 @@ class PhotoUploadEntryGateViewModel(
 
         _uiState.update { it.copy(isChecking = true) }
         viewModelScope.launch(launchContext) {
-            val result = repository.getTodayPostStatus()
+            val result = todayPostStatusForCurrentSession()
             // 확인하는 사이 로그인이 풀렸으면 이전 세션의 응답으로 열지 않는다.
-            val entry = if (sessionState.value !is UserSessionState.Authenticated) {
+            val entry = if (result == null) {
                 showToast(PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE)
                 SharedPhotoEntry.LoginRequired
             } else {
@@ -127,6 +131,27 @@ class PhotoUploadEntryGateViewModel(
     /** 진입 결과를 처리했거나 지금 열 수 없어 버릴 때 부른다. 남아 있는 공유 사진은 다음에 다시 확인한다. */
     fun onSharedPhotoEntryHandled() {
         _uiState.update { it.copy(sharedPhotoEntry = null) }
+    }
+
+    /**
+     * 지금 세션의 오늘 게시 여부를 조회한다. 조회하는 동안 세션이 바뀌면 이전 세션의 응답이라 버리고 다시 조회한다.
+     * 로그인 상태가 아니면 null.
+     */
+    private suspend fun todayPostStatusForCurrentSession(): TodayPostStatusResult? {
+        while (sessionState.value is UserSessionState.Authenticated) {
+            val (result, sessionChanged) = coroutineScope {
+                var changed = false
+                val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                    sessionState.drop(1).first()
+                    changed = true
+                }
+                val result = repository.getTodayPostStatus()
+                watcher.cancel()
+                result to changed
+            }
+            if (!sessionChanged) return result
+        }
+        return null
     }
 
     private fun sharedEntryOf(reason: TodayPostStatusFailure): SharedPhotoEntry {
