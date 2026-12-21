@@ -1,17 +1,24 @@
 import Foundation
 
-/// 공유 확장이 받은 사진을 앱이 꺼낼 때까지 App Group 폴더에 한 장만 맡아 둔다.
-/// 앱과 공유 확장이 같이 쓴다.
+/// 공유 확장이 받은 사진을 앱이 꺼낼 때까지 App Group 폴더에 맡아 둔다.
+/// 앱과 공유 확장이 같이 쓴다. 가장 최근에 맡긴 사진 한 장만 꺼낸다.
 nonisolated struct SharedPhotoStore: Sendable {
     static let appGroupIdentifier = "group.com.stonefive.chalkak"
     /// 공유 확장이 사진을 맡긴 뒤 앱을 여는 주소.
     static let openURL = URL(string: "chalkak://share-photo")!
 
-    private let fileURL: URL?
+    /// 맡긴 사진 한 장. 파일 이름으로 같은 사진인지 구분한다.
+    struct Photo: Equatable, Sendable {
+        fileprivate let url: URL
+    }
+
+    private static let fileNamePrefix = "shared-photo-"
+
+    private let directory: URL?
 
     /// `directory`가 nil이면(App Group을 쓸 수 없는 빌드) 맡기지도 꺼내지도 않는다.
     init(directory: URL?) {
-        fileURL = directory?.appendingPathComponent("shared-photo", isDirectory: false)
+        self.directory = directory
     }
 
     static var appGroup: SharedPhotoStore {
@@ -22,35 +29,55 @@ nonisolated struct SharedPhotoStore: Sendable {
         )
     }
 
+    /// 가장 최근에 맡긴 사진.
+    var latest: Photo? {
+        photoURLs().last.map(Photo.init)
+    }
+
     var hasPhoto: Bool {
-        guard let fileURL,
-              let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-            return false
-        }
-        return size > 0
+        latest != nil
     }
 
-    /// 새로 공유한 사진이 아직 꺼내지 않은 사진을 덮는다.
+    /// 맡길 때마다 새 파일로 저장한다.
+    /// 앱이 꺼내거나 지우는 중인 사진을 덮지 않으려고 같은 경로를 다시 쓰지 않는다.
     func save(_ data: Data) throws {
-        guard let fileURL else { throw CocoaError(.fileNoSuchFile) }
-        try data.write(to: fileURL, options: .atomic)
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        // 이름 순서가 맡긴 순서가 되도록 시각을 앞에 고정 길이로 둔다.
+        let nanoseconds = clock_gettime_nsec_np(CLOCK_REALTIME)
+        let name = Self.fileNamePrefix + String(format: "%020llu", nanoseconds) + "-" + UUID().uuidString
+        try data.write(to: directory.appendingPathComponent(name, isDirectory: false), options: .atomic)
     }
 
-    /// 사진을 꺼내고 지운다. 없거나 비어 있으면 nil.
-    func take() -> Data? {
-        guard let fileURL else { return nil }
-        let data = try? Data(contentsOf: fileURL)
-        remove()
+    /// 그 사진을 꺼낸다. 그 사진과 그보다 먼저 맡긴 사진은 지우고, 뒤에 맡긴 사진은 남긴다.
+    /// 없거나 비어 있으면 nil.
+    func take(_ photo: Photo) -> Data? {
+        let data = try? Data(contentsOf: photo.url)
+        remove(through: photo)
         guard let data, !data.isEmpty else { return nil }
         return data
     }
 
-    func remove() {
-        guard let fileURL else { return }
-        try? FileManager.default.removeItem(at: fileURL)
+    /// 그 사진과 그보다 먼저 맡긴 사진을 지운다. 뒤에 맡긴 사진은 남긴다.
+    func remove(through photo: Photo) {
+        let last = photo.url.lastPathComponent
+        for url in photoURLs() where url.lastPathComponent <= last {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     static func isShareURL(_ url: URL) -> Bool {
         url.scheme?.lowercased() == openURL.scheme && url.host?.lowercased() == openURL.host
+    }
+
+    /// 맡긴 순서대로 정렬한 사진 파일.
+    private func photoURLs() -> [URL] {
+        guard let directory,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
+            return []
+        }
+        return names
+            .filter { $0.hasPrefix(Self.fileNamePrefix) }
+            .sorted()
+            .map { directory.appendingPathComponent($0, isDirectory: false) }
     }
 }

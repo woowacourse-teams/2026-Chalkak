@@ -14,8 +14,8 @@ struct SharedPhotoStoreTests {
         try store.save(Data([0xFF, 0xD8, 0x01]))
 
         // When  앱이 공유 사진을 꺼낸다
-        let first = store.take()
-        let second = store.take()
+        let first = store.latest.flatMap(store.take)
+        let second = store.latest.flatMap(store.take)
 
         // Then  [0xFF, 0xD8, 0x01]을 받고, 다시 꺼내면 nil
         #expect(first == Data([0xFF, 0xD8, 0x01]))
@@ -36,12 +36,30 @@ struct SharedPhotoStoreTests {
         try zeroByteStore.save(Data())
 
         // When  앱이 공유 사진을 꺼낸다
-        let fromEmpty = emptyStore.take()
-        let fromZeroByte = zeroByteStore.take()
+        let fromEmpty = emptyStore.latest.flatMap(emptyStore.take)
+        let fromZeroByte = zeroByteStore.latest.flatMap(zeroByteStore.take)
 
         // Then  둘 다 nil
         #expect(fromEmpty == nil)
         #expect(fromZeroByte == nil)
+    }
+
+    @Test("꺼내는 사진 뒤에 맡긴 사진은 남긴다")
+    func keepsPhotoSavedAfterTakenOne() throws {
+        // Given 사진 A [0x0A]를 맡기고 앱이 A를 가리킨 뒤, 확장이 사진 B [0x0B]를 맡김
+        let directory = try Self.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SharedPhotoStore(directory: directory)
+        try store.save(Data([0x0A]))
+        let photoA = try #require(store.latest)
+        try store.save(Data([0x0B]))
+
+        // When  앱이 A를 꺼낸다
+        let taken = store.take(photoA)
+
+        // Then  [0x0A]를 받고, 남은 최근 사진은 [0x0B]
+        #expect(taken == Data([0x0A]))
+        #expect(store.latest.flatMap(store.take) == Data([0x0B]))
     }
 
     @Test("공유 열기 URL만 공유 진입으로 본다")
@@ -86,7 +104,7 @@ struct SharedPhotoEntryTests {
         )
 
         // When  공유 진입을 처리한다
-        let result = await entry.handle()
+        let result = await entry.handle(try #require(store.latest))
 
         // Then  결과가 업로드 열기(topicDate 2026-12-18, 사진 [0xFF, 0xD8, 0x01]), 메시지 없음
         #expect(result == .openUpload(topicDate: topicDate, photo: Data([0xFF, 0xD8, 0x01])))
@@ -109,7 +127,7 @@ struct SharedPhotoEntryTests {
         )
 
         // When  공유 진입을 처리한다
-        let result = await entry.handle()
+        let result = await entry.handle(try #require(store.latest))
 
         // Then  메시지 "이미 이 주제에 게시물을 작성했어요.", 결과 홈 이동
         #expect(result == .showHome(message: "이미 이 주제에 게시물을 작성했어요."))
@@ -135,11 +153,37 @@ struct SharedPhotoEntryTests {
             )
 
             // When  공유 진입을 처리한다
-            let result = await entry.handle()
+            let result = await entry.handle(try #require(store.latest))
 
             // Then  각각 기존 문구와 결과 홈 이동
             #expect(result == .showHome(message: message))
         }
+    }
+
+    @Test("확인하는 동안 새로 공유한 사진은 지우지 않는다")
+    func keepsPhotoSharedDuringCheck() async throws {
+        // Given 로그인 상태, 사진 A [0x0A]로 확인 시작, 확인 중 확장이 사진 B [0x0B]를 맡기고 확인은 network 실패
+        let directory = try SharedPhotoStoreTests.makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SharedPhotoStore(directory: directory)
+        try store.save(Data([0x0A]))
+        let photoA = try #require(store.latest)
+        let entry = SharedPhotoEntry(
+            store: store,
+            isAuthenticated: { true },
+            entryGate: PhotoUploadEntryGate {
+                try store.save(Data([0x0B]))
+                throw PhotoUploadAPIError.network
+            }
+        )
+
+        // When  A로 공유 진입을 처리한다
+        let result = await entry.handle(photoA)
+
+        // Then  결과 홈 이동, A는 지워지고 남은 최근 사진은 [0x0B]
+        #expect(result == .showHome(message: "게시물 작성 여부를 확인하지 못했어요. 다시 시도해 주세요."))
+        #expect(store.latest != photoA)
+        #expect(store.latest.flatMap(store.take) == Data([0x0B]))
     }
 
     @Test("로그인하지 않았으면 로그인 필요 토스트와 로그인 이동, 공유 사진은 남긴다")
@@ -158,11 +202,11 @@ struct SharedPhotoEntryTests {
         )
 
         // When  공유 진입을 처리한다
-        let result = await entry.handle()
+        let result = await entry.handle(try #require(store.latest))
 
         // Then  메시지 "게시물을 추가하려면 로그인이 필요해요", 결과 로그인 이동, 대기 중인 사진 그대로
         #expect(result == .showLogin(message: "게시물을 추가하려면 로그인이 필요해요"))
-        #expect(store.take() == Data([0xFF, 0xD8, 0x01]))
+        #expect(store.latest.flatMap(store.take) == Data([0xFF, 0xD8, 0x01]))
     }
 
     private static func gate(status: PhotoUploadTodayPostStatus) -> PhotoUploadEntryGate {

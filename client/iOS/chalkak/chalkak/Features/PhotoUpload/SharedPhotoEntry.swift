@@ -39,23 +39,23 @@ struct SharedPhotoEntry {
     let isAuthenticated: () -> Bool
     let entryGate: PhotoUploadEntryGate
 
-    func handle() async -> SharedPhotoEntryResult {
-        guard store.hasPhoto else { return .none }
+    /// `photo`로 업로드에 들어갈지 정한다. 확인하는 동안 새로 맡긴 사진은 건드리지 않는다.
+    func handle(_ photo: SharedPhotoStore.Photo) async -> SharedPhotoEntryResult {
         // 로그인한 뒤 이어서 올리도록 사진은 남긴다.
         guard isAuthenticated() else { return .showLogin(message: Self.loginRequiredMessage) }
 
         let outcome = await entryGate.check()
         switch outcome {
         case let .allowed(topicDate):
-            guard let photo = store.take() else { return .none }
-            return .openUpload(topicDate: topicDate, photo: photo)
+            guard let data = store.take(photo) else { return .none }
+            return .openUpload(topicDate: topicDate, photo: data)
         case .reauthenticationRequired:
             return .reauthenticate
         case .cancelled:
             return .none
         case .alreadyPosted, .noActiveTopic, .suspended, .failed:
             // 앱을 다시 열 때마다 같은 안내가 뜨지 않도록 사진을 버린다.
-            store.remove()
+            store.remove(through: photo)
             return .showHome(message: outcome.message ?? "")
         }
     }

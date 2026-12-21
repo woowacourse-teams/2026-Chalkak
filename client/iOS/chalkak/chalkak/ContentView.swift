@@ -58,6 +58,8 @@ struct ContentView: View {
     @State private var sharedPhotoEntryTask: Task<Void, Never>?
     /// 공유 진입으로 연 업로드 화면이 뜬 뒤 편집을 시작할 사진.
     @State private var pendingSharedPhotoData: Data?
+    /// 공유 확장이 연 요청을 아직 처리하지 않았다. 다른 화면 때문에 미뤄도 둘러보기 중 로그인 안내를 잃지 않는다.
+    @State private var hasUnhandledShareRequest = false
     @State private var message: String?
     @State private var messageDismissTask: Task<Void, Never>?
     @State private var appVersionGate = AppVersionGateViewModel()
@@ -359,10 +361,11 @@ struct ContentView: View {
         }
         .onChange(of: canOpenPushDestination) { _, _ in
             handlePendingPushTap()
-            handlePendingSharedPhoto(isNewShare: false)
+            handlePendingSharedPhoto()
         }
         .onChange(of: sharedPhotoRouter.requestCount, initial: true) { _, count in
-            handlePendingSharedPhoto(isNewShare: count > 0)
+            if count > 0 { hasUnhandledShareRequest = true }
+            handlePendingSharedPhoto()
         }
         .onChange(of: notificationPath) { _, path in
             feedbackPushNavigation.pathChanged(path)
@@ -416,7 +419,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            handlePendingSharedPhoto(isNewShare: false)
+            handlePendingSharedPhoto()
             Task {
                 await appVersionGate.checkForUpdate()
                 guard route == .main, KeychainSessionStore.hasAuthenticatedSession() else { return }
@@ -997,23 +1000,31 @@ struct ContentView: View {
 
             guard Task.isCancelled == false else { return }
             handlePhotoUploadEntry(outcome, from: tab)
+            // 확인하는 동안 들어온 공유를 이어서 처리한다. 업로드 화면을 열었으면 닫힌 뒤에 처리된다.
+            handlePendingSharedPhoto()
         }
     }
 
     /// 공유 확장이 맡긴 사진이 있으면 + 버튼과 같은 진입 확인을 거쳐 업로드를 연다.
     /// 로그인·약관·업로드 완료 화면이나 다른 전체 화면이 떠 있으면 끝날 때까지 기다린다.
-    /// - Parameter isNewShare: 방금 공유한 요청이면 비로그인 상태를 안내한다.
-    ///   앱 활성화·화면 전환으로 다시 확인할 때는 둘러보기 중인 사람을 로그인으로 보내지 않는다.
-    private func handlePendingSharedPhoto(isNewShare: Bool) {
+    /// 아직 처리하지 않은 공유 요청이 있을 때만 비로그인 상태를 안내한다.
+    /// 앱 활성화·화면 전환으로 다시 확인할 때는 둘러보기 중인 사람을 로그인으로 보내지 않는다.
+    private func handlePendingSharedPhoto() {
         guard sharedPhotoEntryTask == nil, photoUploadEntryTask == nil else { return }
         let store = SharedPhotoStore.appGroup
-        guard store.hasPhoto else { return }
+        guard let photo = store.latest else {
+            hasUnhandledShareRequest = false
+            return
+        }
 
         switch route {
         case .onboarding, .photoUploadSuccess:
             return
         case .login:
-            if isNewShare { showMessage(SharedPhotoEntry.loginRequiredMessage) }
+            if hasUnhandledShareRequest {
+                hasUnhandledShareRequest = false
+                showMessage(SharedPhotoEntry.loginRequiredMessage)
+            }
             return
         case .main:
             break
@@ -1021,7 +1032,8 @@ struct ContentView: View {
         guard canOpenPushDestination else { return }
 
         let isAuthenticated = KeychainSessionStore.hasAuthenticatedSession()
-        guard isAuthenticated || isNewShare else { return }
+        guard isAuthenticated || hasUnhandledShareRequest else { return }
+        hasUnhandledShareRequest = false
 
         let entry = SharedPhotoEntry(
             store: store,
@@ -1029,15 +1041,25 @@ struct ContentView: View {
             entryGate: Self.makePhotoUploadEntryGate()
         )
         sharedPhotoEntryTask = Task { @MainActor in
-            let result = await entry.handle()
+            let result = await entry.handle(photo)
             guard !Task.isCancelled else {
                 // 로그인 화면으로 바뀌어 취소됐으면 꺼낸 사진을 되돌려 로그인 뒤 이어서 연다.
-                if case let .openUpload(_, photo) = result { try? store.save(photo) }
+                if case let .openUpload(_, data) = result { restoreSharedPhoto(data, in: store) }
                 return
             }
             sharedPhotoEntryTask = nil
             applySharedPhotoEntry(result, store: store)
+            // 확인하는 동안 새로 공유한 사진이 있으면 이어서 처리한다.
+            if let latest = store.latest, latest != photo {
+                handlePendingSharedPhoto()
+            }
         }
+    }
+
+    /// 꺼낸 사진을 다시 맡긴다. 그사이 새로 공유한 사진이 있으면 새 사진을 남긴다.
+    private func restoreSharedPhoto(_ data: Data, in store: SharedPhotoStore) {
+        guard !store.hasPhoto else { return }
+        try? store.save(data)
     }
 
     private func applySharedPhotoEntry(_ result: SharedPhotoEntryResult, store: SharedPhotoStore) {
@@ -1045,7 +1067,7 @@ struct ContentView: View {
         case let .openUpload(topicDate, photo):
             // 확인하는 사이 다른 화면이 열렸으면 사진을 되돌려 두고 그 화면이 닫힌 뒤 다시 연다.
             guard canOpenPushDestination else {
-                try? store.save(photo)
+                restoreSharedPhoto(photo, in: store)
                 return
             }
             photoUploadReturnTab = selectedTab
@@ -1055,7 +1077,7 @@ struct ContentView: View {
             pendingSharedPhotoData = photo
             isPhotoUploadPresented = true
         case let .showHome(message):
-            selectedTab = .home
+            showHomeRoot()
             showMessage(message)
         case let .showLogin(message):
             showLogin()
@@ -1065,6 +1087,17 @@ struct ContentView: View {
         case .none:
             break
         }
+    }
+
+    /// 홈 탭의 첫 화면으로 돌아간다. 피드·작성자·이슈·알림 화면이 홈을 가리지 않게 닫는다.
+    private func showHomeRoot() {
+        feedbackPushNavigation.reset()
+        selectedFeed = nil
+        selectedAuthorPosts = nil
+        selectedAuthorFeed = nil
+        selectedIssueURL = nil
+        notificationPath = []
+        selectedTab = .home
     }
 
     private func handlePhotoUploadEntry(
