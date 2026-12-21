@@ -55,6 +55,11 @@ struct ContentView: View {
     @State private var photoUploadEntryTaskID: UUID?
     @State private var successSubmission: PhotoUploadSubmission?
     @State private var photoUploadReturnTab: ChalkakBottomBarItem = .home
+    @State private var sharedPhotoEntryTask: Task<Void, Never>?
+    /// 공유 진입으로 연 업로드 화면이 뜬 뒤 편집을 시작할 사진.
+    @State private var pendingSharedPhotoData: Data?
+    /// 공유 확장이 연 요청을 아직 처리하지 않았다. 다른 화면 때문에 미뤄도 둘러보기 중 로그인 안내를 잃지 않는다.
+    @State private var hasUnhandledShareRequest = false
     @State private var message: String?
     @State private var messageDismissTask: Task<Void, Never>?
     @State private var appVersionGate = AppVersionGateViewModel()
@@ -65,15 +70,18 @@ struct ContentView: View {
     private let analyticsTracker: any AnalyticsTracking
     private let pushTapRouter: PushTapRouter
     private let pushDeviceRegistrar: PushDeviceRegistrar
+    private let sharedPhotoRouter: SharedPhotoRouter
 
     init(
         analyticsTracker: any AnalyticsTracking = FirebaseAnalyticsTracker(),
         pushTapRouter: PushTapRouter = .shared,
-        pushDeviceRegistrar: PushDeviceRegistrar = .shared
+        pushDeviceRegistrar: PushDeviceRegistrar = .shared,
+        sharedPhotoRouter: SharedPhotoRouter = .shared
     ) {
         self.analyticsTracker = analyticsTracker
         self.pushTapRouter = pushTapRouter
         self.pushDeviceRegistrar = pushDeviceRegistrar
+        self.sharedPhotoRouter = sharedPhotoRouter
     }
 
     var body: some View {
@@ -294,6 +302,7 @@ struct ContentView: View {
         .animation(.default, value: route)
         .fullScreenCover(isPresented: $isPhotoUploadPresented, onDismiss: {
             photoUploadViewModel = nil
+            pendingSharedPhotoData = nil
         }) { [photoUploadViewModel] in
             if let photoUploadViewModel {
                 NavigationStack {
@@ -306,6 +315,12 @@ struct ContentView: View {
                 }
                 .chalkakToastHost()
                 .interactiveDismissDisabled()
+                .task {
+                    // 업로드 화면이 뜬 뒤에 편집 화면을 띄워야 겹친 표시가 무시되지 않는다.
+                    guard let data = pendingSharedPhotoData else { return }
+                    pendingSharedPhotoData = nil
+                    photoUploadViewModel.beginEditing(sourceData: data)
+                }
             }
         }
         .fullScreenCover(isPresented: $isFeedbackPresented, onDismiss: {
@@ -346,6 +361,15 @@ struct ContentView: View {
         }
         .onChange(of: canOpenPushDestination) { _, _ in
             handlePendingPushTap()
+            handlePendingSharedPhoto()
+        }
+        .onChange(of: photoUploadViewModel?.viewState.isSubmitting) { _, isSubmitting in
+            // 제출 중에 공유한 사진은 제출이 실패해 업로드 화면에 남으면 이어서 넣는다.
+            if isSubmitting == false { handlePendingSharedPhoto() }
+        }
+        .onChange(of: sharedPhotoRouter.requestCount, initial: true) { _, count in
+            if count > 0 { hasUnhandledShareRequest = true }
+            handlePendingSharedPhoto()
         }
         .onChange(of: notificationPath) { _, path in
             feedbackPushNavigation.pathChanged(path)
@@ -399,6 +423,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            handlePendingSharedPhoto()
             Task {
                 await appVersionGate.checkForUpdate()
                 guard route == .main, KeychainSessionStore.hasAuthenticatedSession() else { return }
@@ -824,9 +849,12 @@ struct ContentView: View {
     }
 
     // 작성 중인 화면을 닫지 않도록, 홈이 보이고 다른 전체 화면이 없을 때만 푸시의 화면으로 이동한다.
+    // 업로드 화면은 다 내려가 onDismiss에서 ViewModel을 비운 뒤에 닫힌 것으로 본다.
+    // 내려가는 동안 새 업로드를 열면 늦게 불린 onDismiss가 새 화면의 ViewModel까지 비운다.
     private var canOpenPushDestination: Bool {
         route == .main
             && !isPhotoUploadPresented
+            && photoUploadViewModel == nil
             && !isFeedbackPresented
             && selectedLegalDocument == nil
             && feedNativePresentationIDs.isEmpty
@@ -979,7 +1007,122 @@ struct ContentView: View {
 
             guard Task.isCancelled == false else { return }
             handlePhotoUploadEntry(outcome, from: tab)
+            // 확인하는 동안 들어온 공유를 이어서 처리한다. 업로드 화면을 열었으면 닫힌 뒤에 처리된다.
+            handlePendingSharedPhoto()
         }
+    }
+
+    /// 공유 확장이 맡긴 사진이 있으면 + 버튼과 같은 진입 확인을 거쳐 업로드를 연다.
+    /// 업로드 화면이 열려 있으면 그 화면에 사진만 넣는다.
+    /// 로그인·약관·업로드 완료 화면이나 다른 전체 화면이 떠 있으면 끝날 때까지 기다린다.
+    /// 아직 처리하지 않은 공유 요청이 있을 때만 비로그인 상태를 안내한다.
+    /// 앱 활성화·화면 전환으로 다시 확인할 때는 둘러보기 중인 사람을 로그인으로 보내지 않는다.
+    private func handlePendingSharedPhoto() {
+        guard sharedPhotoEntryTask == nil, photoUploadEntryTask == nil else { return }
+        let store = SharedPhotoStore.appGroup
+        guard let photo = store.latest else {
+            hasUnhandledShareRequest = false
+            return
+        }
+
+        switch route {
+        case .onboarding, .photoUploadSuccess:
+            return
+        case .login:
+            if hasUnhandledShareRequest {
+                hasUnhandledShareRequest = false
+                showMessage(SharedPhotoEntry.loginRequiredMessage)
+            }
+            return
+        case .main:
+            break
+        }
+        if isPhotoUploadPresented, let photoUploadViewModel {
+            takeSharedPhoto(photo, from: store, into: photoUploadViewModel)
+            return
+        }
+        guard canOpenPushDestination else { return }
+
+        let isAuthenticated = KeychainSessionStore.hasAuthenticatedSession()
+        guard isAuthenticated || hasUnhandledShareRequest else { return }
+        hasUnhandledShareRequest = false
+
+        let entry = SharedPhotoEntry(
+            store: store,
+            isAuthenticated: { isAuthenticated },
+            entryGate: Self.makePhotoUploadEntryGate()
+        )
+        sharedPhotoEntryTask = Task { @MainActor in
+            let result = await entry.handle(photo)
+            guard !Task.isCancelled else {
+                // 로그인 화면으로 바뀌어 취소됐으면 꺼낸 사진을 되돌려 로그인 뒤 이어서 연다.
+                if case let .openUpload(_, data) = result { restoreSharedPhoto(data, in: store) }
+                return
+            }
+            sharedPhotoEntryTask = nil
+            applySharedPhotoEntry(result, store: store)
+            // 확인하는 동안 새로 공유한 사진이 있으면 이어서 처리한다.
+            if let latest = store.latest, latest != photo {
+                handlePendingSharedPhoto()
+            }
+        }
+    }
+
+    /// 열려 있는 업로드 화면에 공유 사진만 넣고 편집 화면을 연다. 적어 둔 글은 그대로 둔다.
+    /// 게시 여부는 이 화면을 열 때 이미 확인했다. 제출 중이면 제출이 끝난 뒤에 넣는다.
+    private func takeSharedPhoto(
+        _ photo: SharedPhotoStore.Photo,
+        from store: SharedPhotoStore,
+        into viewModel: PhotoUploadViewModel
+    ) {
+        guard !viewModel.viewState.isSubmitting else { return }
+        hasUnhandledShareRequest = false
+        guard let data = store.take(photo) else { return }
+        viewModel.beginEditing(sourceData: data)
+    }
+
+    /// 꺼낸 사진을 다시 맡긴다. 그사이 새로 공유한 사진이 있으면 새 사진을 남긴다.
+    private func restoreSharedPhoto(_ data: Data, in store: SharedPhotoStore) {
+        guard !store.hasPhoto else { return }
+        try? store.save(data)
+    }
+
+    private func applySharedPhotoEntry(_ result: SharedPhotoEntryResult, store: SharedPhotoStore) {
+        switch result {
+        case let .openUpload(topicDate, photo):
+            // 확인하는 사이 다른 화면이 열렸으면 사진을 되돌려 두고 그 화면이 닫힌 뒤 다시 연다.
+            guard canOpenPushDestination else {
+                restoreSharedPhoto(photo, in: store)
+                return
+            }
+            photoUploadReturnTab = selectedTab
+            photoUploadViewModel = Self.makePhotoUploadViewModel(topicDate: topicDate) { message in
+                showMessage(message)
+            }
+            pendingSharedPhotoData = photo
+            isPhotoUploadPresented = true
+        case let .showHome(message):
+            showHomeRoot()
+            showMessage(message)
+        case let .showLogin(message):
+            showLogin()
+            showMessage(message)
+        case .reauthenticate:
+            showLogin()
+        case .none:
+            break
+        }
+    }
+
+    /// 홈 탭의 첫 화면으로 돌아간다. 피드·작성자·이슈·알림 화면이 홈을 가리지 않게 닫는다.
+    private func showHomeRoot() {
+        feedbackPushNavigation.reset()
+        selectedFeed = nil
+        selectedAuthorPosts = nil
+        selectedAuthorFeed = nil
+        selectedIssueURL = nil
+        notificationPath = []
+        selectedTab = .home
     }
 
     private func handlePhotoUploadEntry(
@@ -1109,6 +1252,9 @@ struct ContentView: View {
         photoUploadEntryTask?.cancel()
         photoUploadEntryTask = nil
         photoUploadEntryTaskID = nil
+        sharedPhotoEntryTask?.cancel()
+        sharedPhotoEntryTask = nil
+        pendingSharedPhotoData = nil
         selectedLegalDocument = nil
         photoUploadViewModel = nil
         isPhotoUploadPresented = false
