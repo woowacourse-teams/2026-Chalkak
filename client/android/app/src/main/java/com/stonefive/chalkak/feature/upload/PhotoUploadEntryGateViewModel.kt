@@ -14,13 +14,9 @@ import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -134,24 +130,18 @@ class PhotoUploadEntryGateViewModel(
     }
 
     /**
-     * 지금 세션의 오늘 게시 여부를 조회한다. 조회하는 동안 세션이 바뀌면 이전 세션의 응답이라 버리고 다시 조회한다.
-     * 로그인 상태가 아니면 null.
+     * 지금 세션의 오늘 게시 여부를 조회한다. 로그인 상태가 아니면 null.
+     *
+     * 조회 전후 세션이 다르면(다른 사람으로 로그인했거나 로그인이 풀림) 이전 세션의 응답이라 버리고 다시 조회한다.
+     * 중간에 로그아웃했다가 같은 사람으로 다시 로그인했으면 전후가 같고, 응답도 그 사람의 것이라 그대로 쓴다.
+     * 그래서 중간 값을 건너뛸 수 있는 세션 변경 감지 대신 전후 값을 비교한다.
      */
     private suspend fun todayPostStatusForCurrentSession(): TodayPostStatusResult? {
-        while (sessionState.value is UserSessionState.Authenticated) {
-            val (result, sessionChanged) = coroutineScope {
-                var changed = false
-                val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
-                    sessionState.drop(1).first()
-                    changed = true
-                }
-                val result = repository.getTodayPostStatus()
-                watcher.cancel()
-                result to changed
-            }
-            if (!sessionChanged) return result
+        while (true) {
+            val session = sessionState.value as? UserSessionState.Authenticated ?: return null
+            val result = repository.getTodayPostStatus()
+            if (sessionState.value == session) return result
         }
-        return null
     }
 
     private fun sharedEntryOf(reason: TodayPostStatusFailure): SharedPhotoEntry {
