@@ -94,21 +94,16 @@ fun PhotoUploadRoute(
         onCapturedImageCompleted = viewModel::onCapturedImageCompleted,
     )
 
-    LaunchedEffect(viewModel, photoPickerState) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                PhotoUploadUiEvent.NavigateBack -> {
-                    viewModel.reset()
-                    onBack()
-                }
-
-                PhotoUploadUiEvent.OpenGallery -> photoPickerState.openGallery()
-
-                PhotoUploadUiEvent.OpenCamera -> photoPickerState.openCamera()
-
-                PhotoUploadUiEvent.ReauthenticationRequired -> onReauthenticationRequired()
-            }
+    LaunchedEffect(uiState.isReauthenticationRequired) {
+        if (uiState.isReauthenticationRequired) {
+            onReauthenticationRequired()
+            viewModel.reauthenticationHandled()
         }
+    }
+
+    val close = {
+        viewModel.reset()
+        onBack()
     }
 
     LaunchedEffect(uiState.completedSubmission) {
@@ -139,9 +134,23 @@ fun PhotoUploadRoute(
         descriptionState = viewModel.descriptionState,
         instagramIdState = viewModel.instagramIdState,
         onAction = viewModel::onAction,
+        onBackClick = {
+            if (viewModel.onBackRequested()) close()
+        },
+        onGalleryClick = {
+            if (!uiState.isSubmitting) photoPickerState.openGallery()
+        },
+        onCameraClick = {
+            if (!uiState.isSubmitting) photoPickerState.openCamera()
+        },
         onRetryTopicLoad = viewModel::retryTopicLoad,
         onPhotoClick = viewModel::onPhotoClick,
-        onDiscardConfirmed = viewModel::onDiscardConfirmed,
+        onDiscardConfirmed = {
+            if (uiState.showsDiscardConfirmation && !uiState.isSubmitting) {
+                viewModel.onDiscardConfirmed()
+                close()
+            }
+        },
         onDiscardDismissed = viewModel::onDiscardDismissed,
         modifier = modifier,
     )
@@ -175,6 +184,9 @@ fun PhotoUploadScreen(
     onPhotoClick: () -> Unit = {},
     onDiscardConfirmed: () -> Unit = {},
     onDiscardDismissed: () -> Unit = {},
+    onBackClick: () -> Unit = {},
+    onGalleryClick: () -> Unit = {},
+    onCameraClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     var isCaptionFocused by remember { mutableStateOf(false) }
@@ -202,7 +214,7 @@ fun PhotoUploadScreen(
         if (isBackPending && imeTargetBottom == 0) {
             withFrameNanos { }
             isBackPending = false
-            onAction(PhotoUploadUiAction.BackClicked)
+            onBackClick()
         }
     }
 
@@ -214,7 +226,7 @@ fun PhotoUploadScreen(
             focusManager.clearFocus()
             keyboardController?.hide()
         } else {
-            onAction(PhotoUploadUiAction.BackClicked)
+            onBackClick()
         }
     }
 
@@ -278,8 +290,8 @@ fun PhotoUploadScreen(
                     selectedImage = uiState.selectedImage,
                     topicTitle = uiState.topicTitle,
                     isCameraAvailable = uiState.isCameraAvailable,
-                    onGalleryClick = { onAction(PhotoUploadUiAction.GalleryClicked) },
-                    onCameraClick = { onAction(PhotoUploadUiAction.CameraClicked) },
+                    onGalleryClick = onGalleryClick,
+                    onCameraClick = onCameraClick,
                     modifier = Modifier.fillMaxWidth(),
                     selectedEdit = uiState.selectedEdit,
                     isPhotoEditable = !uiState.isSubmitting,

@@ -12,11 +12,9 @@ import com.stonefive.chalkak.domain.repository.FeedbackRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -34,9 +32,6 @@ class FeedbackViewModel @Inject constructor(
         FeedbackUiState(hasValidContent = content.text.isValidFeedbackContent()),
     )
     val uiState: StateFlow<FeedbackUiState> = _uiState.asStateFlow()
-
-    private val _uiEvent = Channel<FeedbackUiEvent>(Channel.BUFFERED)
-    val uiEvent = _uiEvent.receiveAsFlow()
 
     private var nextMessageId = 0L
 
@@ -59,8 +54,7 @@ class FeedbackViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 feedbackRepository.submitFeedback(text.trim())
-                _uiState.update { it.copy(isSubmitting = false) }
-                _uiEvent.trySend(FeedbackUiEvent.Submitted)
+                _uiState.update { it.copy(isSubmitting = false, isSubmitted = true) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: FeedbackSubmissionException) {
@@ -87,10 +81,14 @@ class FeedbackViewModel @Inject constructor(
         }
     }
 
+    fun reauthenticationHandled() {
+        _uiState.update { it.copy(isReauthenticationRequired = false) }
+    }
+
     private fun handleFailure(error: FeedbackSubmissionException) {
         when (error.reason) {
             FeedbackSubmissionFailure.UNAUTHORIZED ->
-                _uiEvent.trySend(FeedbackUiEvent.ReauthenticationRequired)
+                _uiState.update { it.copy(isReauthenticationRequired = true) }
 
             // 400은 내용 오류와 접수 제한이 같은 코드라 서버 message로 안내한다.
             FeedbackSubmissionFailure.INVALID_CONTENT -> _uiState.update {

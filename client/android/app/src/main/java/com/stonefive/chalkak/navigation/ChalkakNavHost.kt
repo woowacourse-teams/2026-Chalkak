@@ -88,7 +88,6 @@ import com.stonefive.chalkak.feature.signature.OnboardingSignaturePreviewRoute
 import com.stonefive.chalkak.feature.signature.OnboardingSignatureRoute
 import com.stonefive.chalkak.feature.signature.SignUpViewModel
 import com.stonefive.chalkak.feature.terms.TermsRoute
-import com.stonefive.chalkak.feature.upload.PhotoUploadEntryGateUiEvent
 import com.stonefive.chalkak.feature.upload.PhotoUploadEntryGateViewModel
 import com.stonefive.chalkak.feature.upload.PhotoUploadRoute
 import com.stonefive.chalkak.feature.upload.PhotoUploadSuccessContent
@@ -208,13 +207,24 @@ fun ChalkakNavHost(
         }
     }
 
-    LaunchedEffect(photoUploadEntryGateViewModel) {
-        photoUploadEntryGateViewModel.uiEvent.collect { event ->
-            when (event) {
-                is PhotoUploadEntryGateUiEvent.OpenPhotoUpload ->
-                    navController.navigateToPhotoUpload(event.topicDate)
+    // 업로드 진입 확인 ViewModel은 NavHost 범위라 홈으로 돌아와도 남는다. 처리한 뒤 비워 같은 이동을 반복하지 않는다.
+    LaunchedEffect(
+        photoUploadEntryGateUiState.uploadableTopicDate,
+        photoUploadEntryGateUiState.isReauthenticationRequired,
+    ) {
+        val topicDate = photoUploadEntryGateUiState.uploadableTopicDate
+        // 재인증 필요는 다른 화면과 달리 onReauthenticationRequired를 거치지 않고 기존처럼 로그인 화면으로 보낸다.
+        // 그 흐름은 세션 상태에 따라 목적지가 달라져 진입 동작이 바뀐다. 근거: 이슈 #1114
+        // 처리한 결과만 비운다. 둘 다 있으면 남은 쪽은 상태가 바뀐 뒤 다음 실행에서 처리한다.
+        when {
+            topicDate != null -> {
+                navController.navigateToPhotoUpload(topicDate)
+                photoUploadEntryGateViewModel.uploadTopicHandled()
+            }
 
-                PhotoUploadEntryGateUiEvent.NavigateToLogin -> navigateToLogin()
+            photoUploadEntryGateUiState.isReauthenticationRequired -> {
+                navigateToLogin()
+                photoUploadEntryGateViewModel.reauthenticationHandled()
             }
         }
     }

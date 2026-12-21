@@ -14,11 +14,9 @@ import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -43,9 +41,6 @@ class PhotoUploadEntryGateViewModel(
     private val _uiState = MutableStateFlow(PhotoUploadEntryGateUiState())
     val uiState: StateFlow<PhotoUploadEntryGateUiState> = _uiState.asStateFlow()
 
-    private val _uiEvent = Channel<PhotoUploadEntryGateUiEvent>(Channel.BUFFERED)
-    val uiEvent = _uiEvent.receiveAsFlow()
-
     private var nextMessageId = 0L
 
     fun openPhotoUpload() {
@@ -68,8 +63,9 @@ class PhotoUploadEntryGateViewModel(
                             )
                         }
                     } else {
-                        _uiState.update { it.copy(isChecking = false) }
-                        _uiEvent.send(PhotoUploadEntryGateUiEvent.OpenPhotoUpload(result.value.topicDate))
+                        _uiState.update {
+                            it.copy(isChecking = false, uploadableTopicDate = result.value.topicDate)
+                        }
                     }
                 }
 
@@ -128,6 +124,16 @@ class PhotoUploadEntryGateViewModel(
         }
     }
 
+    /** 올릴 수 있는 주제 날짜로 업로드를 연 뒤 부른다. 다시 관찰돼도 같은 이동을 반복하지 않게 그 결과만 비운다. */
+    fun uploadTopicHandled() {
+        _uiState.update { it.copy(uploadableTopicDate = null) }
+    }
+
+    /** 재인증 필요를 처리한 뒤 부른다. 그 결과만 비운다. */
+    fun reauthenticationHandled() {
+        _uiState.update { it.copy(isReauthenticationRequired = false) }
+    }
+
     fun onMessageShown(messageId: Long) {
         _uiState.update { state ->
             if (state.pendingMessage?.id == messageId) {
@@ -138,11 +144,11 @@ class PhotoUploadEntryGateViewModel(
         }
     }
 
-    private suspend fun handleFailure(reason: TodayPostStatusFailure) {
+    private fun handleFailure(reason: TodayPostStatusFailure) {
         _uiState.update { it.copy(isChecking = false) }
         val toastText = toastTextOf(reason)
         if (toastText == null) {
-            _uiEvent.send(PhotoUploadEntryGateUiEvent.NavigateToLogin)
+            _uiState.update { it.copy(isReauthenticationRequired = true) }
         } else {
             showToast(toastText)
         }
@@ -172,9 +178,18 @@ class PhotoUploadEntryGateViewModel(
     )
 }
 
+/**
+ * 업로드 진입 확인 상태.
+ *
+ * @property uploadableTopicDate 오늘 게시물을 아직 쓰지 않아 올릴 수 있는 주제 날짜.
+ * @property isReauthenticationRequired 게시 여부 조회가 401이라 다시 로그인해야 한다.
+ * @property sharedPhotoEntry 다른 앱에서 공유받은 사진으로 업로드를 열려고 확인한 결과.
+ */
 data class PhotoUploadEntryGateUiState(
     val isChecking: Boolean = false,
     val pendingMessage: UiMessage? = null,
+    val uploadableTopicDate: LocalDate? = null,
+    val isReauthenticationRequired: Boolean = false,
     val sharedPhotoEntry: SharedPhotoEntry? = null,
 )
 
@@ -187,12 +202,6 @@ sealed interface SharedPhotoEntry {
     data object Unavailable : SharedPhotoEntry
 
     data object LoginRequired : SharedPhotoEntry
-}
-
-sealed interface PhotoUploadEntryGateUiEvent {
-    data class OpenPhotoUpload(val topicDate: LocalDate) : PhotoUploadEntryGateUiEvent
-
-    data object NavigateToLogin : PhotoUploadEntryGateUiEvent
 }
 
 const val ALREADY_POSTED_MESSAGE = "이미 이 주제에 게시물을 작성했어요."

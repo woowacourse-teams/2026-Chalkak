@@ -69,7 +69,7 @@ class PhotoUploadScreenTest {
 
     @Test
     fun systemBackUsesSameBackActionAsToolbar() {
-        val actions = mutableListOf<PhotoUploadUiAction>()
+        var backClicks = 0
         composeRule.setContent {
             ChalkakTheme {
                 PhotoUploadScreen(
@@ -77,19 +77,20 @@ class PhotoUploadScreenTest {
                     captionState = remember { TextFieldState() },
                     descriptionState = remember { TextFieldState() },
                     instagramIdState = remember { TextFieldState() },
-                    onAction = actions::add,
+                    onAction = {},
+                    onBackClick = { backClicks++ },
                 )
             }
         }
 
         pressBack()
 
-        composeRule.runOnIdle { assertTrue(actions.contains(PhotoUploadUiAction.BackClicked)) }
+        composeRule.runOnIdle { assertTrue(backClicks == 1) }
     }
 
     @Test
     fun backWithSelectedPhotoRequestsDiscardConfirmation() {
-        val actions = mutableListOf<PhotoUploadUiAction>()
+        var backClicks = 0
         composeRule.setContent {
             ChalkakTheme {
                 PhotoUploadScreen(
@@ -97,7 +98,8 @@ class PhotoUploadScreenTest {
                     captionState = remember { TextFieldState() },
                     descriptionState = remember { TextFieldState() },
                     instagramIdState = remember { TextFieldState() },
-                    onAction = actions::add,
+                    onAction = {},
+                    onBackClick = { backClicks++ },
                 )
             }
         }
@@ -105,9 +107,7 @@ class PhotoUploadScreenTest {
         pressBack()
         composeRule.onNodeWithContentDescription("뒤로 가기").performClick()
 
-        composeRule.runOnIdle {
-            assertTrue(actions == listOf(PhotoUploadUiAction.BackClicked, PhotoUploadUiAction.BackClicked))
-        }
+        composeRule.runOnIdle { assertTrue(backClicks == 2) }
     }
 
     @Test
@@ -161,7 +161,7 @@ class PhotoUploadScreenTest {
 
     @Test
     fun photoSourceAndBackActionsAreForwarded() {
-        val actions = mutableListOf<PhotoUploadUiAction>()
+        val clicks = mutableListOf<String>()
         composeRule.setContent {
             ChalkakTheme {
                 PhotoUploadScreen(
@@ -169,7 +169,10 @@ class PhotoUploadScreenTest {
                     captionState = remember { TextFieldState() },
                     descriptionState = remember { TextFieldState() },
                     instagramIdState = remember { TextFieldState() },
-                    onAction = actions::add,
+                    onAction = {},
+                    onBackClick = { clicks += "back" },
+                    onGalleryClick = { clicks += "gallery" },
+                    onCameraClick = { clicks += "camera" },
                 )
             }
         }
@@ -178,9 +181,9 @@ class PhotoUploadScreenTest {
         composeRule.onNodeWithContentDescription("카메라로 촬영").performClick()
         composeRule.onNodeWithContentDescription("뒤로 가기").performClick()
 
-        assertTrue(actions.contains(PhotoUploadUiAction.GalleryClicked))
-        assertTrue(actions.contains(PhotoUploadUiAction.CameraClicked))
-        assertTrue(actions.contains(PhotoUploadUiAction.BackClicked))
+        assertTrue(clicks.contains("gallery"))
+        assertTrue(clicks.contains("camera"))
+        assertTrue(clicks.contains("back"))
     }
 
     @Test

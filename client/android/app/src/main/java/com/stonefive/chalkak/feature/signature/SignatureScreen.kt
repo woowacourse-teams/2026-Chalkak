@@ -45,11 +45,10 @@ fun SignatureEditorRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                is SignatureUiEvent.SignatureSaved -> onSignatureSaved(event.signaturePng)
-            }
+    LaunchedEffect(uiState.savedSignaturePng) {
+        uiState.savedSignaturePng?.let { signaturePng ->
+            onSignatureSaved(signaturePng)
+            viewModel.signatureSavedHandled()
         }
     }
 

@@ -12,11 +12,10 @@ import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,10 +41,7 @@ class PhotoUploadEntryGateViewModelTest {
         viewModel.openPhotoUpload()
 
         assertEquals(1, repository.requestCount)
-        assertEquals(
-            PhotoUploadEntryGateUiEvent.OpenPhotoUpload(LocalDate.of(2026, 9, 9)),
-            viewModel.uiEvent.first(),
-        )
+        assertEquals(LocalDate.of(2026, 9, 9), viewModel.uiState.value.uploadableTopicDate)
         assertFalse(viewModel.uiState.value.isChecking)
     }
 
@@ -70,7 +66,7 @@ class PhotoUploadEntryGateViewModelTest {
             ALREADY_POSTED_MESSAGE,
             (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
         )
-        assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
     }
 
     @Test
@@ -89,7 +85,8 @@ class PhotoUploadEntryGateViewModelTest {
                 expectedMessage,
                 (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
             )
-            assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+            assertNull(viewModel.uiState.value.uploadableTopicDate)
+            assertFalse(viewModel.uiState.value.isReauthenticationRequired)
         }
     }
 
@@ -110,12 +107,13 @@ class PhotoUploadEntryGateViewModelTest {
                 TODAY_POST_STATUS_ERROR_MESSAGE,
                 (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
             )
-            assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+            assertNull(viewModel.uiState.value.uploadableTopicDate)
+            assertFalse(viewModel.uiState.value.isReauthenticationRequired)
         }
     }
 
     @Test
-    fun `401이면 로그인 이동 이벤트를 보낸다`() = runTest {
+    fun `401이면 재인증 필요 상태가 된다`() = runTest {
         val viewModel = photoUploadEntryGateViewModel(
             FakePhotoUploadEntryRepository(
                 TodayPostStatusResult.Failure(TodayPostStatusFailure.ReauthenticationRequired),
@@ -124,7 +122,7 @@ class PhotoUploadEntryGateViewModelTest {
 
         viewModel.openPhotoUpload()
 
-        assertEquals(PhotoUploadEntryGateUiEvent.NavigateToLogin, viewModel.uiEvent.first())
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
         assertFalse(viewModel.uiState.value.isChecking)
     }
 
@@ -161,9 +159,94 @@ class PhotoUploadEntryGateViewModelTest {
 
         gate.complete(Unit)
 
+        assertEquals(LocalDate.of(2026, 9, 9), viewModel.uiState.value.uploadableTopicDate)
+    }
+
+    @Test
+    fun `오늘 게시물이 없으면 업로드 진입 상태에 주제 날짜가 담긴다`() = runTest {
+        // Given 로그인 상태, 오늘 게시 여부 = 안 함, 주제 날짜 2026-12-18
+        // When  업로드 열기
+        // Then  진입 상태의 열 주제 날짜가 2026-12-18, 확인 중 false
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+        )
+
+        viewModel.openPhotoUpload()
+
+        assertEquals(LocalDate.of(2026, 12, 18), viewModel.uiState.value.uploadableTopicDate)
+        assertFalse(viewModel.uiState.value.isChecking)
+    }
+
+    @Test
+    fun `업로드 진입 확인이 재인증 필요면 진입 상태가 재인증 필요가 된다`() = runTest {
+        // Given 로그인 상태, 게시 여부 조회가 ReauthenticationRequired로 실패
+        // When  업로드 열기
+        // Then  진입 상태의 재인증 필요가 true, 열 주제 날짜 null, 토스트 없음
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(
+                TodayPostStatusResult.Failure(TodayPostStatusFailure.ReauthenticationRequired),
+            ),
+        )
+
+        viewModel.openPhotoUpload()
+
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertNull(viewModel.uiState.value.pendingMessage)
+    }
+
+    @Test
+    fun `업로드 진입 결과를 처리하면 상태를 비운다`() = runTest {
+        // Given 열 주제 날짜가 2026-12-18인 진입 상태
+        // When  진입 처리 완료를 알린다
+        // Then  열 주제 날짜 null, 재인증 필요 false
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+        )
+        viewModel.openPhotoUpload()
+        assertEquals(LocalDate.of(2026, 12, 18), viewModel.uiState.value.uploadableTopicDate)
+
+        viewModel.uploadTopicHandled()
+
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertFalse(viewModel.uiState.value.isReauthenticationRequired)
+    }
+
+    @Test
+    fun `주제 날짜만 처리하면 재인증 필요는 남는다`() = runTest {
+        // Given 열 주제 날짜 2026-12-18, 재인증 필요 true
+        // When  주제 날짜 처리 완료
+        // Then  주제 날짜 null, 재인증 필요 true
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false))
+        val viewModel = photoUploadEntryGateViewModel(repository)
+        viewModel.openPhotoUpload()
+        repository.result = TodayPostStatusResult.Failure(TodayPostStatusFailure.ReauthenticationRequired)
+        viewModel.openPhotoUpload()
+        assertEquals(LocalDate.of(2026, 12, 18), viewModel.uiState.value.uploadableTopicDate)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+
+        viewModel.uploadTopicHandled()
+
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertTrue(viewModel.uiState.value.isReauthenticationRequired)
+    }
+
+    @Test
+    fun `이미 작성했으면 진입 상태 없이 토스트만 남는다`() = runTest {
+        // Given 게시 여부 = 작성함
+        // When  업로드 열기
+        // Then  열 주제 날짜 null, 재인증 필요 false, 토스트 "이미 이 주제에 게시물을 작성했어요."
+        val viewModel = photoUploadEntryGateViewModel(
+            FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = true)),
+        )
+
+        viewModel.openPhotoUpload()
+
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertFalse(viewModel.uiState.value.isReauthenticationRequired)
         assertEquals(
-            PhotoUploadEntryGateUiEvent.OpenPhotoUpload(LocalDate.of(2026, 9, 9)),
-            viewModel.uiEvent.first(),
+            "이미 이 주제에 게시물을 작성했어요.",
+            (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
         )
     }
 
@@ -174,7 +257,7 @@ class PhotoUploadEntryGateViewModelTest {
         // Then  진입 결과가 업로드 열기(topicDate=2026-12-18, 사진=file:///cache/shared/a.jpg)
         val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
         val viewModel = photoUploadEntryGateViewModel(
-            repository = FakePhotoUploadEntryRepository(todayStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
+            repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = false)),
             pendingSharedPhoto = store,
         )
 
@@ -194,7 +277,7 @@ class PhotoUploadEntryGateViewModelTest {
         // When  공유 사진으로 업로드 진입을 확인한다
         // Then  토스트 "이미 이 주제에 게시물을 작성했어요."와 진입 결과 홈 이동
         val viewModel = photoUploadEntryGateViewModel(
-            FakePhotoUploadEntryRepository(todayStatus(LocalDate.of(2026, 12, 18), isPosted = true)),
+            FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 18), isPosted = true)),
         )
 
         viewModel.openSharedPhotoUpload(SHARED_IMAGE)
@@ -227,7 +310,7 @@ class PhotoUploadEntryGateViewModelTest {
                 (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
             )
             assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
-            assertEquals(null, withTimeoutOrNull(1) { viewModel.uiEvent.first() })
+            assertNull(viewModel.uiState.value.uploadableTopicDate)
         }
     }
 
@@ -258,7 +341,7 @@ class PhotoUploadEntryGateViewModelTest {
 
 private const val SHARED_IMAGE = "file:///cache/shared/a.jpg"
 
-private fun todayStatus(
+private fun todayPostStatus(
     topicDate: LocalDate,
     isPosted: Boolean,
 ) = TodayPostStatusResult.Success(

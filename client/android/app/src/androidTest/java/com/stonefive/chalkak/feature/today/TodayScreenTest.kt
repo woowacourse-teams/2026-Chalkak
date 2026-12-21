@@ -184,9 +184,11 @@ class TodayScreenTest {
     @Test
     fun pullToRefreshDispatchesRefreshAndBottomItemsDispatchSelection() {
         val actions = mutableListOf<TodayUiAction>()
+        val selectedItems = mutableListOf<ChalkakBottomBarItem>()
         setTodayContent(
             uiState = contentTodayUiState(photos = photos(12)),
             onAction = actions::add,
+            onBottomBarSelect = selectedItems::add,
         )
 
         composeRule.onNode(hasScrollAction()).performTouchInput {
@@ -202,26 +204,16 @@ class TodayScreenTest {
         composeRule.onNodeWithText("전시").performClick()
 
         assertEquals(1, actions.count { it == TodayUiAction.RefreshRequested })
-        assertEquals(
-            1,
-            actions.count {
-                it == TodayUiAction.BottomBarSelected(ChalkakBottomBarItem.HOME)
-            },
-        )
-        assertEquals(
-            1,
-            actions.count {
-                it == TodayUiAction.BottomBarSelected(ChalkakBottomBarItem.DISPLAY)
-            },
-        )
+        assertEquals(1, selectedItems.count { it == ChalkakBottomBarItem.HOME })
+        assertEquals(1, selectedItems.count { it == ChalkakBottomBarItem.DISPLAY })
     }
 
     @Test
     fun todayReselectionScrollsToTopAndDispatchesSelection() {
-        val actions = mutableListOf<TodayUiAction>()
+        val selectedItems = mutableListOf<ChalkakBottomBarItem>()
         setTodayContent(
             uiState = contentTodayUiState(photos = photos(20)),
-            onAction = actions::add,
+            onBottomBarSelect = selectedItems::add,
         )
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(12)
@@ -230,12 +222,7 @@ class TodayScreenTest {
         composeRule.onNodeWithText("홈").performClick()
 
         composeRule.onNodeWithContentDescription("작품 이미지: 사진 0").assertIsDisplayed()
-        assertEquals(
-            1,
-            actions.count {
-                it == TodayUiAction.BottomBarSelected(ChalkakBottomBarItem.HOME)
-            },
-        )
+        assertEquals(1, selectedItems.count { it == ChalkakBottomBarItem.HOME })
     }
 
     @Test
@@ -407,12 +394,14 @@ class TodayScreenTest {
     private fun setTodayContent(
         uiState: TodayUiState,
         onAction: (TodayUiAction) -> Unit = {},
+        onBottomBarSelect: (ChalkakBottomBarItem) -> Unit = {},
     ) {
         composeRule.setContent {
             ChalkakTheme {
                 TodayScreen(
                     uiState = uiState,
                     onAction = onAction,
+                    onBottomBarSelect = onBottomBarSelect,
                 )
             }
         }
