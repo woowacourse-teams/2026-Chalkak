@@ -106,18 +106,25 @@ final class SettingsViewModel {
               !viewState.isAccountActionInProgress
         else { return }
 
+        let action: AccountAction
+        switch dialog {
+        case .logout:
+            action = logout
+        case .withdraw:
+            // 첫 회원탈퇴 확인에서는 탈퇴하지 않고 최종 확인 alert로 넘어간다.
+            viewState.accountDialog = .withdrawFinal
+            return
+        case .withdrawFinal:
+            action = withdraw
+        }
+
         if viewState.accountDialog == dialog {
             viewState.accountDialog = nil
         }
         viewState.isAccountActionInProgress = true
 
         do {
-            switch dialog {
-            case .logout:
-                try await logout()
-            case .withdraw:
-                try await withdraw()
-            }
+            try await action()
             await finishSignedOut()
         } catch SettingsAPIError.unauthorized {
             await finishSignedOut()
