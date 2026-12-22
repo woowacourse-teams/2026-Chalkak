@@ -1,15 +1,15 @@
 package com.stonefive.chalkak.feature.notification
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.NotificationDetail
 import com.stonefive.chalkak.domain.model.NotificationFailure
 import com.stonefive.chalkak.domain.model.NotificationResult
 import com.stonefive.chalkak.domain.repository.NotificationRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,10 +17,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class NotificationDetailViewModel(
+@HiltViewModel(assistedFactory = NotificationDetailViewModel.Factory::class)
+class NotificationDetailViewModel @AssistedInject constructor(
     private val repository: NotificationRepository,
-    private val notificationId: String,
+    @Assisted private val notificationId: String,
 ) : ViewModel() {
+    @AssistedFactory
+    interface Factory {
+        fun create(notificationId: String): NotificationDetailViewModel
+    }
+
     private val _uiState = MutableStateFlow(NotificationDetailUiState())
     val uiState: StateFlow<NotificationDetailUiState> = _uiState.asStateFlow()
 
@@ -54,18 +60,6 @@ class NotificationDetailViewModel(
                         errorMessage = result.reason.toUserMessage(),
                     )
                 }
-            }
-        }
-    }
-
-    companion object {
-        fun factory(notificationId: String) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                NotificationDetailViewModel(
-                    repository = application.appContainer.notificationRepository,
-                    notificationId = notificationId,
-                )
             }
         }
     }

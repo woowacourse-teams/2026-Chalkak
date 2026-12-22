@@ -19,8 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakOutlinedButton
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
@@ -33,7 +33,7 @@ import com.stonefive.chalkak.domain.model.AppConfigSource
 fun DeveloperToolsRoute(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DeveloperToolsViewModel = viewModel(factory = DeveloperToolsViewModel.Factory),
+    viewModel: DeveloperToolsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current

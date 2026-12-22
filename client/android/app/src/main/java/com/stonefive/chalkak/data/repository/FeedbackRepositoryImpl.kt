@@ -15,8 +15,12 @@ import com.stonefive.chalkak.domain.model.FeedbackInquiryPage
 import com.stonefive.chalkak.domain.model.FeedbackSubmissionException
 import com.stonefive.chalkak.domain.model.FeedbackSubmissionFailure
 import com.stonefive.chalkak.domain.repository.FeedbackRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class FeedbackRepositoryImpl(private val feedbackDataSource: FeedbackDataSource) : FeedbackRepository {
+@Singleton
+class FeedbackRepositoryImpl @Inject constructor(private val feedbackDataSource: FeedbackDataSource) :
+    FeedbackRepository {
     override suspend fun submitFeedback(content: String) {
         val normalizedContent = content.trim()
         // 서버와 같이 Unicode code point로 센다. 이모지 1개는 UTF-16 2자지만 1자다.

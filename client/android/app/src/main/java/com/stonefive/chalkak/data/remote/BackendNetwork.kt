@@ -20,7 +20,8 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-class NetworkModule(
+// 서버 요청에 쓰는 OkHttp·Retrofit·토큰 갱신을 한 번에 만든다. Hilt는 di/NetworkModule이 이 객체 하나를 앱 전체에 공유한다.
+class BackendNetwork(
     baseUrl: String,
     sessionStore: SessionStore,
     refreshInterceptors: List<Interceptor> = emptyList(),

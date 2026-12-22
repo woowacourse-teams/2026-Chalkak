@@ -52,8 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.BuildConfig
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakButton
@@ -79,10 +79,9 @@ fun PhotoUploadRoute(
     onSubmitted: (PhotoUploadSubmission) -> Unit,
     modifier: Modifier = Modifier,
     onReauthenticationRequired: () -> Unit = {},
-    viewModel: PhotoUploadViewModel = viewModel(
+    viewModel: PhotoUploadViewModel = hiltViewModel<PhotoUploadViewModel, PhotoUploadViewModel.Factory>(
         key = "photo-upload-$topicDate",
-        factory = PhotoUploadViewModel.factory(topicDate),
-    ),
+    ) { factory -> factory.create(topicDate) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)

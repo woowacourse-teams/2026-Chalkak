@@ -354,16 +354,8 @@ struct FeedPhoto: View {
         }
     }
 
-    // 출발 뷰에서 사진 대비 서명 비율을 그대로 이어받아, 확대·축소 중에도 서명이 사진과 같은 비율로 보이게 한다.
-    // 출발 서명을 모르면 기본 크기를 쓴다.
-    private var signatureSize: CGSize {
-        guard let source = zoom.source,
-              let sourceSignature = source.signatureFrame,
-              let imageFrame,
-              source.frame.width > 0 else { return Metrics.defaultSignatureSize }
-        let scale = imageFrame.width / source.frame.width
-        return CGSize(width: sourceSignature.width * scale, height: sourceSignature.height * scale)
-    }
+    // 어느 화면에서 열든 같은 크기로 보인다. 출발 서명 크기와 다르면 전환 중에 이 크기로 커지거나 줄어든다.
+    private var signatureSize: CGSize { Metrics.signatureSize }
 
     // 사진은 날아가는데 출발 서명 위치를 모르면, 서명은 제자리에서 다른 콘텐츠와 함께 페이드된다.
     // 원본 서명을 받아 둔 뒤에만 원본으로 바꾸고, 그 전에는 출발 화면의 서명을 계속 보여준다.
@@ -527,7 +519,8 @@ struct FeedLikeRow: View {
 private enum Metrics {
     static let defaultImageRatio: CGFloat = 1
     static let maximumPinchScale: CGFloat = 4
-    static let defaultSignatureSize = CGSize(width: 70, height: 52)
+    // 전시 그리드(사인 40×30, 2열)에서 열 때 사진과 같은 비율로 커진 크기. 기기 폭이 달라도 거의 같다.
+    static let signatureSize = CGSize(width: 88, height: 66)
     static let rowHeight: CGFloat = 57
     static let likeSpacing: CGFloat = 9
     static let heartSize: CGFloat = 24

@@ -9,9 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.auth.KakaoCredentialFailure
 import com.stonefive.chalkak.core.auth.KakaoCredentialResult
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -25,7 +25,9 @@ fun rememberKakaoLoginAction(
     val context = LocalContext.current
     val activity = remember(context) { context.findKakaoLoginActivity() }
     val kakaoIdTokenClient = remember(context) {
-        (context.applicationContext as ChalkakApplication).appContainer.kakaoIdTokenClient
+        EntryPointAccessors
+            .fromApplication<LoginEntryPoint>(context.applicationContext)
+            .kakaoIdTokenClient()
     }
     val coroutineScope = rememberCoroutineScope()
     val currentOnStart by rememberUpdatedState(onStart)

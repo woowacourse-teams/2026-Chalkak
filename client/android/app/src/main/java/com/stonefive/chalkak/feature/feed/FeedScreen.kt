@@ -45,11 +45,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.component.dialog.ChalkakConfirmDialog
 import com.stonefive.chalkak.core.designsystem.component.dialog.ChalkakConfirmDialogStyle
@@ -82,14 +82,15 @@ fun FeedRoute(
     openAiReviewResult: Boolean = false,
     initialContent: FeedContentState.Success? = null,
     isOwnedByCurrentUser: Boolean = initialContent?.post?.isOwnedByCurrentUser == true,
-    viewModel: FeedViewModel = viewModel(
+    viewModel: FeedViewModel = hiltViewModel<FeedViewModel, FeedViewModel.Factory>(
         key = "feed-${postId ?: initialContent?.post?.id ?: "latest"}",
-        factory = FeedViewModel.factory(
+    ) { factory ->
+        factory.create(
             postId = postId,
             initialContent = initialContent,
             isOwnedByCurrentUser = isOwnedByCurrentUser,
-        ),
-    ),
+        )
+    },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -25,9 +25,9 @@ struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 
 private final class InteractivePopGestureViewController: UIViewController {
     private let interactivePopDelegate = InteractivePopGestureDelegate()
-    private weak var installedGestureRecognizer: UIGestureRecognizer?
-    private var originalDelegate: UIGestureRecognizerDelegate?
-    private var originalIsEnabled = false
+    private var edgePopGesture = InstalledPopGesture()
+    // iOS 26부터 화면 어디서나 미는 pop. 가장자리 pop과 같은 방식으로 켜고 되돌린다.
+    private var contentPopGesture = InstalledPopGesture()
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -50,31 +50,49 @@ private final class InteractivePopGestureViewController: UIViewController {
                 return
             }
 
-            guard self.installedGestureRecognizer !== gestureRecognizer else {
-                gestureRecognizer.isEnabled = true
-                return
-            }
-
-            self.originalDelegate = gestureRecognizer.delegate
-            self.originalIsEnabled = gestureRecognizer.isEnabled
-            self.installedGestureRecognizer = gestureRecognizer
             self.interactivePopDelegate.navigationController = navigationController
-            gestureRecognizer.delegate = self.interactivePopDelegate
-            gestureRecognizer.isEnabled = true
+            self.edgePopGesture.enable(gestureRecognizer, delegate: self.interactivePopDelegate)
+            if #available(iOS 26.0, *),
+               let contentGestureRecognizer = navigationController.interactiveContentPopGestureRecognizer {
+                self.contentPopGesture.enable(contentGestureRecognizer, delegate: self.interactivePopDelegate)
+            }
         }
     }
 
     func restoreInteractivePopGesture() {
-        guard let gestureRecognizer = installedGestureRecognizer else { return }
+        edgePopGesture.restore(ifDelegateIs: interactivePopDelegate)
+        contentPopGesture.restore(ifDelegateIs: interactivePopDelegate)
+        interactivePopDelegate.navigationController = nil
+    }
+}
 
-        if gestureRecognizer.delegate === interactivePopDelegate {
+/// delegate를 바꿔 끼운 pop 제스처와 원래 delegate·isEnabled를 기억해 두었다가 되돌린다.
+private struct InstalledPopGesture {
+    private weak var gestureRecognizer: UIGestureRecognizer?
+    private var originalDelegate: UIGestureRecognizerDelegate?
+    private var originalIsEnabled = false
+
+    mutating func enable(_ gestureRecognizer: UIGestureRecognizer, delegate: UIGestureRecognizerDelegate) {
+        guard self.gestureRecognizer !== gestureRecognizer else {
+            gestureRecognizer.isEnabled = true
+            return
+        }
+
+        originalDelegate = gestureRecognizer.delegate
+        originalIsEnabled = gestureRecognizer.isEnabled
+        self.gestureRecognizer = gestureRecognizer
+        gestureRecognizer.delegate = delegate
+        gestureRecognizer.isEnabled = true
+    }
+
+    mutating func restore(ifDelegateIs delegate: UIGestureRecognizerDelegate) {
+        if let gestureRecognizer, gestureRecognizer.delegate === delegate {
             gestureRecognizer.delegate = originalDelegate
             gestureRecognizer.isEnabled = originalIsEnabled
         }
 
-        installedGestureRecognizer = nil
+        gestureRecognizer = nil
         originalDelegate = nil
-        interactivePopDelegate.navigationController = nil
     }
 }
 

@@ -14,8 +14,11 @@ import com.stonefive.chalkak.domain.model.AiReviewFeedback
 import com.stonefive.chalkak.domain.repository.AiReviewFailure
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
 import com.stonefive.chalkak.domain.repository.AiReviewResponseResult
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class AiReviewRepositoryImpl(private val dataSource: AiReviewDataSource) : AiReviewRepository {
+@Singleton
+class AiReviewRepositoryImpl @Inject constructor(private val dataSource: AiReviewDataSource) : AiReviewRepository {
     override suspend fun getReview(postId: String): AiReviewResponseResult =
         dataSource.getReview(postId).toResponseResult()
 

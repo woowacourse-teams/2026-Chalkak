@@ -1,11 +1,7 @@
 package com.stonefive.chalkak.feature.feed
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeQuery
@@ -16,11 +12,17 @@ import com.stonefive.chalkak.domain.model.PostLikeUpdate
 import com.stonefive.chalkak.domain.model.PostSort
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
+import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.SignatureHintRepository
 import com.stonefive.chalkak.feature.aireview.AiReviewSession
 import com.stonefive.chalkak.feature.instagramconsent.toInputState
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@HiltViewModel(assistedFactory = FeedViewModel.Factory::class)
 class FeedViewModel(
     private val repository: PostRepository,
     private val aiReviewRepository: AiReviewRepository,
@@ -43,6 +46,38 @@ class FeedViewModel(
     private val isAiReviewEnabled: () -> Boolean = { true },
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
 ) : ViewModel() {
+    @AssistedInject
+    constructor(
+        @Assisted postId: String?,
+        @Assisted initialContent: FeedContentState.Success?,
+        @Assisted isOwnedByCurrentUser: Boolean,
+        repository: PostRepository,
+        aiReviewRepository: AiReviewRepository,
+        authRepository: AuthRepository,
+        signatureHintRepository: SignatureHintRepository,
+        instagramConsentPreferences: InstagramConsentPreferenceRepository,
+        appConfigRepository: AppConfigRepository,
+    ) : this(
+        repository = repository,
+        instagramConsentPreferences = instagramConsentPreferences,
+        signatureHintRepository = signatureHintRepository,
+        aiReviewRepository = aiReviewRepository,
+        sessionState = authRepository.sessionState,
+        initialContent = initialContent,
+        postId = postId,
+        isOwnedByCurrentUser = isOwnedByCurrentUser,
+        isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
+    )
+
+    @AssistedFactory
+    interface Factory {
+        fun create(
+            postId: String?,
+            initialContent: FeedContentState.Success?,
+            isOwnedByCurrentUser: Boolean,
+        ): FeedViewModel
+    }
+
     private val _uiState = MutableStateFlow(
         FeedUiState(
             content = initialContent,
@@ -674,29 +709,6 @@ class FeedViewModel(
         ?: "무제 작품 이미지"
 
     companion object {
-        fun factory(
-            postId: String? = null,
-            initialContent: FeedContentState.Success? = null,
-            isOwnedByCurrentUser: Boolean = initialContent?.post?.isOwnedByCurrentUser == true,
-        ) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                FeedViewModel(
-                    repository = application.appContainer.postRepository,
-                    instagramConsentPreferences = application.appContainer.instagramConsentPreferences,
-                    signatureHintRepository = application.appContainer.signatureHintRepository,
-                    aiReviewRepository = application.appContainer.aiReviewRepository,
-                    sessionState = application.appContainer.authRepository.sessionState,
-                    initialContent = initialContent,
-                    postId = postId,
-                    isOwnedByCurrentUser = isOwnedByCurrentUser,
-                    isAiReviewEnabled = { application.appContainer.appConfigRepository.config.value.isAiReviewEnabled },
-                )
-            }
-        }
-
-        val Factory = factory()
-
         private val KST: ZoneId = ZoneId.of("Asia/Seoul")
     }
 

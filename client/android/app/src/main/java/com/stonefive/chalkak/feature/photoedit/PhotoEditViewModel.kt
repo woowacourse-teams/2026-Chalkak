@@ -1,11 +1,7 @@
 package com.stonefive.chalkak.feature.photoedit
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.photoedit.CropWindow
 import com.stonefive.chalkak.domain.model.photoedit.PhotoAdjustmentLayers
 import com.stonefive.chalkak.domain.model.photoedit.PhotoAutoAdjuster
@@ -14,6 +10,10 @@ import com.stonefive.chalkak.domain.model.photoedit.PhotoFilter
 import com.stonefive.chalkak.domain.model.photoedit.PhotoImageStatistics
 import com.stonefive.chalkak.domain.model.photoedit.PhotoPixels
 import com.stonefive.chalkak.domain.repository.PhotoEditImageRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -36,12 +36,28 @@ import kotlinx.coroutines.withContext
  * - 조정: [PhotoAdjustmentLayers]에 자동 보정값·강도·사용자 값을 나눠 담는다.
  * - 자동 보정 분석: 처음 열 때, 그리고 자르기가 바뀐 뒤 탭을 옮기거나 자동 보정을 켠 채 완료할 때 자른 영역을 다시 분석한다.
  */
+@HiltViewModel(assistedFactory = PhotoEditViewModel.Factory::class)
 class PhotoEditViewModel(
     imageUri: String,
     initialEdit: PhotoEdit,
     private val imageRepository: PhotoEditImageRepository,
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+    @AssistedInject
+    constructor(
+        imageRepository: PhotoEditImageRepository,
+        @Assisted imageUri: String,
+        @Assisted initialEdit: PhotoEdit,
+    ) : this(imageUri, initialEdit, imageRepository)
+
+    @AssistedFactory
+    interface Factory {
+        fun create(
+            imageUri: String,
+            initialEdit: PhotoEdit,
+        ): PhotoEditViewModel
+    }
+
     private var geometry: CropGeometry? = null
     private val _uiState = MutableStateFlow(PhotoEditUiState(imageUri = imageUri, edit = initialEdit))
     val uiState: StateFlow<PhotoEditUiState> = _uiState.asStateFlow()
@@ -250,20 +266,6 @@ class PhotoEditViewModel(
         abs(height - other.height) < NORMALIZE_EPSILON
 
     companion object {
-        fun factory(
-            imageUri: String,
-            initialEdit: PhotoEdit,
-        ) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                PhotoEditViewModel(
-                    imageUri = imageUri,
-                    initialEdit = initialEdit,
-                    imageRepository = application.appContainer.photoEditImageRepository,
-                )
-            }
-        }
-
         private const val NORMALIZE_EPSILON = 1e-3f
 
         // 분석은 자른 영역을 긴 변 256px로 줄여 한다. 긴 변 1024px 이상으로 읽어 두면 원본 긴 변의 1/4 이상을 자른 영역은

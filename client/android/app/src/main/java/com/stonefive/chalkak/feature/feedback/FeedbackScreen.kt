@@ -28,8 +28,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakButton
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextField
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextLengthMetric
@@ -44,7 +44,7 @@ fun FeedbackRoute(
     onSubmitted: () -> Unit,
     onReauthenticationRequired: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: FeedbackViewModel = viewModel(factory = FeedbackViewModel.Factory),
+    viewModel: FeedbackViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)

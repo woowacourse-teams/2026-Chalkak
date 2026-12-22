@@ -2,15 +2,13 @@ package com.stonefive.chalkak.feature.signature
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 
 @Composable
 fun OnboardingSignatureRoute(
     onPreviewRequested: (ByteArray) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SignatureViewModel = viewModel(
-        factory = SignatureViewModel.Factory,
-    ),
+    viewModel: SignatureViewModel = hiltViewModel(),
 ) {
     SignatureEditorRoute(
         onSignatureSaved = onPreviewRequested,
@@ -24,9 +22,7 @@ fun ChangeSignatureRoute(
     onPreviewRequested: (ByteArray) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SignatureViewModel = viewModel(
-        factory = SignatureViewModel.Factory,
-    ),
+    viewModel: SignatureViewModel = hiltViewModel(),
 ) {
     SignatureEditorRoute(
         onSignatureSaved = onPreviewRequested,

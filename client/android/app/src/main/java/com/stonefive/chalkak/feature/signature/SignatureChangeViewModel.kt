@@ -1,16 +1,14 @@
 package com.stonefive.chalkak.feature.signature
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.SignatureUpdateFailure
 import com.stonefive.chalkak.domain.model.SignatureUpdateResult
 import com.stonefive.chalkak.domain.model.UserProfile
 import com.stonefive.chalkak.domain.repository.UserRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class SignatureChangeViewModel(private val userRepository: UserRepository) : ViewModel() {
+@HiltViewModel
+class SignatureChangeViewModel @Inject constructor(private val userRepository: UserRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(SignatureChangeUiState())
     val uiState: StateFlow<SignatureChangeUiState> = _uiState.asStateFlow()
     private var nextMessageId = 0L
@@ -71,17 +70,6 @@ class SignatureChangeViewModel(private val userRepository: UserRepository) : Vie
         SignatureUpdateFailure.REAUTHENTICATION_REQUIRED -> "인증 정보가 만료되었어요. 다시 로그인해 주세요."
         SignatureUpdateFailure.SIGNATURE_NOT_FOUND -> "사인 업로드를 찾을 수 없어요. 다시 시도해 주세요."
         SignatureUpdateFailure.UNKNOWN -> "사인을 저장하지 못했어요. 다시 시도해 주세요."
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                SignatureChangeViewModel(
-                    userRepository = application.appContainer.userRepository,
-                )
-            }
-        }
     }
 
     private fun nextToast(text: String): UiMessage.Toast = UiMessage.Toast(

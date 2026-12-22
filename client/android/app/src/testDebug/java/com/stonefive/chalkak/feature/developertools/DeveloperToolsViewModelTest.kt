@@ -10,7 +10,6 @@ import com.stonefive.chalkak.domain.developer.RefreshTokenRevokeResult
 import com.stonefive.chalkak.domain.developer.TokenRefreshHistory
 import com.stonefive.chalkak.domain.model.AppConfig
 import com.stonefive.chalkak.domain.model.AppConfigDiagnostics
-import com.stonefive.chalkak.domain.model.HomeIssueExperiment
 import com.stonefive.chalkak.domain.repository.AppConfigRepository
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -237,8 +236,6 @@ private class FakeAppConfigRepository : AppConfigRepository {
     override val diagnostics: StateFlow<AppConfigDiagnostics> = MutableStateFlow(AppConfigDiagnostics())
 
     override suspend fun refresh() = Unit
-
-    override suspend fun homeIssueExperiment(): HomeIssueExperiment = HomeIssueExperiment()
 }
 
 private data class Published(

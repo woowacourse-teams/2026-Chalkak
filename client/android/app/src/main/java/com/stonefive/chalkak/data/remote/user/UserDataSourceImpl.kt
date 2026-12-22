@@ -6,8 +6,11 @@ import com.stonefive.chalkak.data.remote.user.model.SignatureUpdateRequest
 import com.stonefive.chalkak.data.remote.user.model.SignatureUpdateResponse
 import com.stonefive.chalkak.data.remote.user.model.SignatureUploadResponse
 import com.stonefive.chalkak.data.remote.user.model.UserSignatureResponse
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class UserDataSourceImpl(
+@Singleton
+class UserDataSourceImpl @Inject constructor(
     private val api: UserApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : UserDataSource {

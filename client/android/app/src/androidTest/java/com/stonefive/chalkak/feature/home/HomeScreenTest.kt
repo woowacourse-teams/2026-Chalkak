@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import com.stonefive.chalkak.BuildConfig
 import com.stonefive.chalkak.R
@@ -111,7 +114,7 @@ class HomeScreenTest {
             .assertHasNoClickAction()
         composeRule.onNodeWithTag(HOME_HERO_TEST_TAG).assertHasNoClickAction()
         screenshot("home-owned")
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("이번 주 기록 더보기"))
         composeRule.onNodeWithText("5/7").assertIsDisplayed()
         composeRule.onNodeWithText("금", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("토", useUnmergedTree = true).assertIsDisplayed()
@@ -142,7 +145,7 @@ class HomeScreenTest {
             ),
             onRecordDate = { selectedDate = it },
         )
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("이번 주 기록 더보기"))
         composeRule
             .onNodeWithContentDescription("${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일 기록 있음")
             .performClick()
@@ -268,12 +271,12 @@ class HomeScreenTest {
     fun rankingLinksOpenYesterdayAndTodayDates() {
         val dates = mutableListOf<LocalDate>()
         showHome(readyState(), onDisplay = dates::add)
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
         composeRule
             .onNodeWithContentDescription("어제 랭킹 더보기")
             .assertIsDisplayed()
             .performClick()
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(5)
         composeRule
             .onNodeWithContentDescription("오늘 인기있는 사진 더보기")
             .assertIsDisplayed()
@@ -295,9 +298,9 @@ class HomeScreenTest {
             )
         }
         showHome(state, onDisplay = displayDates::add, onFeed = selectedPosts::add)
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("어제 랭킹 더보기"))
         composeRule.onNodeWithContentDescription("랭킹 사진 0").performClick()
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("오늘 인기있는 사진 더보기"))
         composeRule.onNodeWithContentDescription("오늘 photo-3").performClick()
         assertEquals(
             listOf(
@@ -326,7 +329,7 @@ class HomeScreenTest {
             readyState().copy(banners = listOf(banner), bannerStatus = HomeSectionStatus.Ready),
             onIssue = { title, url -> openedPage = title to url },
         )
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(5)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToKey("issue-carousel")
         composeRule.onNodeWithText("ISSUE").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(banner.title)
@@ -365,9 +368,10 @@ class HomeScreenTest {
             onLoadMoreBanners = { loads++ },
         )
         composeRule.runOnIdle { assertEquals(0, loads) }
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(6)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToKey("issue-carousel")
+        composeRule.onNodeWithTag(HOME_ISSUE_CAROUSEL_TEST_TAG).performScrollToIndex(4)
         composeRule.runOnIdle { assertEquals(0, loads) }
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(14)
+        composeRule.onNodeWithTag(HOME_ISSUE_CAROUSEL_TEST_TAG).performScrollToIndex(7)
         composeRule.runOnIdle { assertEquals(1, loads) }
     }
 
@@ -382,7 +386,8 @@ class HomeScreenTest {
             ),
             onLoadMoreBanners = { loads++ },
         )
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(15)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToKey("issue-carousel")
+        composeRule.onNodeWithTag(HOME_ISSUE_CAROUSEL_TEST_TAG).performScrollToIndex(9)
         composeRule.onNodeWithContentDescription("이슈 9").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(0, loads) }
     }
@@ -399,7 +404,8 @@ class HomeScreenTest {
             ),
             onLoadMoreBanners = { loads++ },
         )
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(16)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToKey("issue-carousel")
+        composeRule.onNodeWithTag(HOME_ISSUE_CAROUSEL_TEST_TAG).performScrollToIndex(10)
         composeRule.runOnIdle { assertEquals(0, loads) }
         composeRule.onNodeWithText("다시 시도").performClick()
         composeRule.runOnIdle { assertEquals(1, loads) }

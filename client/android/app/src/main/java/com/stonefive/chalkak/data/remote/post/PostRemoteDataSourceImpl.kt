@@ -13,8 +13,11 @@ import com.stonefive.chalkak.data.remote.post.model.PostUpdateResponse
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.PostSort
 import java.time.YearMonth
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class PostRemoteDataSourceImpl(
+@Singleton
+class PostRemoteDataSourceImpl @Inject constructor(
     private val postApi: PostApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : PostRemoteDataSource {

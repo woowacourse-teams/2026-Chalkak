@@ -1,13 +1,8 @@
 package com.stonefive.chalkak.feature.home
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.HomeFailure
-import com.stonefive.chalkak.domain.model.HomeIssueExperiment
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.HomeResult
 import com.stonefive.chalkak.domain.model.NotificationResult
@@ -19,6 +14,8 @@ import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
 import com.stonefive.chalkak.domain.model.TodayPostStatusResult
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
+import com.stonefive.chalkak.domain.repository.AppConfigRepository
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.BannerRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
@@ -26,9 +23,11 @@ import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import com.stonefive.chalkak.feature.aireview.AiReviewSession
 import com.stonefive.chalkak.feature.aireview.AiReviewUiState
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -45,6 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+@HiltViewModel
 class HomeViewModel(
     private val repository: PostRepository,
     private val uploadEntryRepository: PhotoUploadEntryRepository,
@@ -54,19 +54,37 @@ class HomeViewModel(
     private val dateProvider: () -> LocalDate = { LocalDate.now(ZoneId.of("Asia/Seoul")) },
     private val notificationRepository: NotificationRepository? = null,
     private val isAiReviewEnabled: () -> Boolean = { true },
-    private val loadHomeIssueExperiment: suspend () -> HomeIssueExperiment = { HomeIssueExperiment() },
-    private val onIssueExperimentExposed: (isIssueOnTop: Boolean) -> Unit = {},
     private val uploadedPhotoRepository: UploadedPostPhotoRepository? = null,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(HomeUiState(date = dateProvider(), isIssueLayoutResolved = false))
+    @Inject
+    constructor(
+        repository: PostRepository,
+        uploadEntryRepository: PhotoUploadEntryRepository,
+        authRepository: AuthRepository,
+        bannerRepository: BannerRepository,
+        aiReviewRepository: AiReviewRepository,
+        notificationRepository: NotificationRepository,
+        appConfigRepository: AppConfigRepository,
+        uploadedPhotoRepository: UploadedPostPhotoRepository,
+    ) : this(
+        repository = repository,
+        uploadEntryRepository = uploadEntryRepository,
+        sessionState = authRepository.sessionState,
+        bannerRepository = bannerRepository,
+        aiReviewRepository = aiReviewRepository,
+        notificationRepository = notificationRepository,
+        // 만들 때 값을 붙잡지 않고 부를 때마다 지금 원격 설정을 읽는다.
+        isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
+        uploadedPhotoRepository = uploadedPhotoRepository,
+    )
+
+    private val _uiState = MutableStateFlow(HomeUiState(date = dateProvider()))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
     private var bannerLoadMoreJob: Job? = null
     private var unreadNotificationsJob: Job? = null
     private var hasBeenPresented = false
     private var isResumed = false
-    private var issueExperiment: HomeIssueExperiment? = null
-    private var hasReportedIssueExposure = false
     private val isPreloadingEnabled = MutableStateFlow(false)
     private val aiReviewSession = AiReviewSession(
         scope = viewModelScope,
@@ -79,14 +97,6 @@ class HomeViewModel(
     val isReadyForInitialDisplay: StateFlow<Boolean> = _isReadyForInitialDisplay.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            val experiment = loadHomeIssueExperiment()
-            issueExperiment = experiment
-            _uiState.update {
-                it.copy(isIssueOnTop = experiment.isIssueOnTop, isIssueLayoutResolved = true)
-            }
-            reportIssueExposureIfNeeded()
-        }
         viewModelScope.launch {
             combine(sessionState, isPreloadingEnabled) { session, enabled -> session to enabled }
                 .collectLatest { (session, enabled) ->
@@ -138,7 +148,6 @@ class HomeViewModel(
     fun onResume() {
         val isFirstPresentation = !hasBeenPresented
         hasBeenPresented = true
-        reportIssueExposureIfNeeded()
         if (!sessionState.value.canLoadHome()) return
         isResumed = true
         refreshUnreadNotifications()
@@ -181,22 +190,12 @@ class HomeViewModel(
         }
     }
 
-    // 홈 ViewModel은 화면이 보이기 전에 미리 만들어지므로 실제로 홈을 본 뒤에만 노출로 센다.
-    private fun reportIssueExposureIfNeeded() {
-        val experiment = issueExperiment ?: return
-        if (!hasBeenPresented || hasReportedIssueExposure || !experiment.isAssigned) return
-        hasReportedIssueExposure = true
-        onIssueExperimentExposed(experiment.isIssueOnTop)
-    }
-
     private fun resetState(state: HomeUiState) {
         aiReviewSession.setTarget(null)
         val isAuthenticated = sessionState.value is UserSessionState.Authenticated
         if (!isAuthenticated) unreadNotificationsJob?.cancel()
         _uiState.value = state.copy(
             hasUnreadNotifications = isAuthenticated && _uiState.value.hasUnreadNotifications,
-            isIssueOnTop = _uiState.value.isIssueOnTop,
-            isIssueLayoutResolved = _uiState.value.isIssueLayoutResolved,
         )
     }
 
@@ -404,7 +403,7 @@ class HomeViewModel(
 
     private suspend fun loadHero(record: PostCalendarItem): HomeHeroState {
         if (record.status == PostStatus.PENDING) {
-            // 작성자는 검수 대기 게시물도 상세로 열 수 있어(POST-007) 카드를 눌러 피드로 가도록 게시물 ID를 둔다.
+            // 검수 대기 카드는 피드로 열지 않는다(feedTarget이 null, #1070). 게시물 ID는 사진 전환 키로만 쓴다.
             return HomeHeroState.Photo(imageUrl = record.thumbnailImageUrl, isPending = true, postId = record.postId)
         }
         return when (val detail = request { repository.getPostDetail(record.postId) }) {
@@ -475,26 +474,6 @@ class HomeViewModel(
         internal const val FEEDBACK_POLL_INTERVAL_MS = AiReviewSession.POLL_INTERVAL_MS
         internal const val FEEDBACK_POLL_WINDOW_MS = AiReviewSession.POLL_WINDOW_MS
         private const val BANNER_PAGE_SIZE = 10
-
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                val appConfigRepository = application.appContainer.appConfigRepository
-                val analyticsTracker = application.appContainer.analyticsTracker
-                HomeViewModel(
-                    repository = application.appContainer.postRepository,
-                    uploadEntryRepository = application.appContainer.photoUploadEntryRepository,
-                    sessionState = application.appContainer.authRepository.sessionState,
-                    bannerRepository = application.appContainer.bannerRepository,
-                    aiReviewRepository = application.appContainer.aiReviewRepository,
-                    notificationRepository = application.appContainer.notificationRepository,
-                    isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
-                    loadHomeIssueExperiment = appConfigRepository::homeIssueExperiment,
-                    onIssueExperimentExposed = analyticsTracker::trackHomeIssueLayoutExposed,
-                    uploadedPhotoRepository = application.appContainer.uploadedPostPhotoRepository,
-                )
-            }
-        }
     }
 }
 

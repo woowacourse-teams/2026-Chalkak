@@ -22,8 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.core.designsystem.component.image.ChalkakImage
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
 import com.stonefive.chalkak.feature.notification.component.NotificationTopBar
@@ -37,10 +37,10 @@ fun NotificationDetailRoute(
     onBackClick: () -> Unit,
     onOpenNotificationList: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: NotificationDetailViewModel = viewModel(
-        key = notificationId,
-        factory = NotificationDetailViewModel.factory(notificationId),
-    ),
+    viewModel: NotificationDetailViewModel =
+        hiltViewModel<NotificationDetailViewModel, NotificationDetailViewModel.Factory>(
+            key = notificationId,
+        ) { factory -> factory.create(notificationId) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     NotificationDetailScreen(

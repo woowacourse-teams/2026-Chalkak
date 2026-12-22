@@ -42,7 +42,10 @@ enum AIReviewError: Error, Equatable, Sendable {
     case http(statusCode: Int, message: String?)
 }
 
-protocol AIReviewRepository: Sendable {
+// 앱 기본 격리가 MainActor라 이 표시가 없으면 Xcode 27.2가 프로토콜을 MainActor로 보고,
+// 테스트의 actor Fake가 이 프로토콜을 따르지 못해 테스트 타깃이 컴파일되지 않는다.
+// 근거: 이슈 #1075
+nonisolated protocol AIReviewRepository: Sendable {
     func fetchReview(postID: String) async throws -> AIReview
     func requestReview(postID: String) async throws -> AIReview
 }

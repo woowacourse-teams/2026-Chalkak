@@ -20,8 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakButton
 import com.stonefive.chalkak.core.designsystem.component.button.ChalkakOutlinedButton
@@ -41,7 +41,7 @@ fun OnboardingSignaturePreviewRoute(
     onSignUpSuccess: () -> Unit,
     onReauthenticationRequired: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SignUpViewModel = viewModel(factory = SignUpViewModel.Factory),
+    viewModel: SignUpViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
@@ -70,7 +70,7 @@ fun ChangeSignaturePreviewRoute(
     onSignatureChanged: (UserProfile) -> Unit,
     onRedrawClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SignatureChangeViewModel = viewModel(factory = SignatureChangeViewModel.Factory),
+    viewModel: SignatureChangeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)

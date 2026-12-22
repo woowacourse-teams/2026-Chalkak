@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.ktlint)
     alias(libs.plugins.google.services)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 fun Properties.requiredProperty(name: String): String = getProperty(name)
@@ -43,8 +45,8 @@ android {
         applicationId = "com.stonefive.chalkak"
         minSdk = 26
         targetSdk = 37
-        versionCode = 30
-        versionName = "1.2.1"
+        versionCode = 31
+        versionName = "1.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "ENABLE_PLAY_APP_UPDATES", "true")
@@ -147,6 +149,18 @@ roborazzi {
     }
 }
 
+// 단위 테스트의 Hilt 그래프(kspTest)는 main을 고친 뒤 테스트만 고치면 KSP 증분 처리가
+// "Number of loaded files in snapshots differs"로 실패한다(KSP 2.3.15, #1091에서 재현).
+// 테스트 소스의 KSP 처리량은 작아서 단위 테스트 변형만 증분을 끈다.
+// KSP 플러그인이 태스크를 만들며 incremental을 정하므로 그 뒤(afterEvaluate)에 덮어쓴다.
+afterEvaluate {
+    tasks.withType<com.google.devtools.ksp.gradle.KspAATask>().configureEach {
+        if (name.endsWith("UnitTestKotlin")) {
+            kspConfig.incremental.set(false)
+        }
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(platform(libs.firebase.bom))
@@ -181,6 +195,9 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     testImplementation(libs.junit)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
@@ -192,6 +209,8 @@ dependencies {
     testImplementation(libs.konsist)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

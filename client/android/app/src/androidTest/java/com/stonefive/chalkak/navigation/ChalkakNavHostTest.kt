@@ -1,6 +1,5 @@
 package com.stonefive.chalkak.navigation
 
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -8,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,16 +15,17 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.stonefive.chalkak.HiltComposeTestActivity
 import com.stonefive.chalkak.core.analytics.AnalyticsTracker
 import com.stonefive.chalkak.core.analytics.HomeInteraction
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
@@ -43,10 +44,10 @@ class ChalkakNavHostTest {
     // MainActivity로 띄우면 테스트가 시작하지 못하고 멈춘다. 테스트는 액티비티의 첫 그리기를 기다리는데,
     // MainActivity 스플래시는 LaunchedEffect의 startPreloading()이 끝나야 걷히고, 그 LaunchedEffect는
     // 테스트 시계로 돌아 테스트가 진행돼야 실행된다(서로 기다림). 테스트마다 setContent로 화면을 직접 그리므로
-    // 스플래시가 없는 빈 액티비티를 쓴다.
+    // 스플래시가 없는 빈 액티비티를 쓴다. ChalkakNavHost의 hiltViewModel()이 동작하도록 Hilt 액티비티다(#1088).
     // 근거: 이슈 #1057
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<HiltComposeTestActivity>()
 
     @Test
     fun authorSignatureReturnsToExistingGalleryInsteadOfGrowingBackStack() {
@@ -94,7 +95,7 @@ class ChalkakNavHostTest {
     fun bottomBarKeepsTheSameInstanceThroughoutMainTabTransitions() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -145,7 +146,7 @@ class ChalkakNavHostTest {
     fun bottomBarIsHiddenInFeedAndReturnsWithDisplay() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -190,7 +191,7 @@ class ChalkakNavHostTest {
     fun displayResumesAfterPhotoReturnsWithoutWaitingForOpeningFade() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -246,12 +247,10 @@ class ChalkakNavHostTest {
 
             override fun trackBottomNavigationSelection(destination: String) = Unit
 
-            override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
-
             override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
         }
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -304,13 +303,11 @@ class ChalkakNavHostTest {
 
             override fun trackBottomNavigationSelection(destination: String) = Unit
 
-            override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
-
             override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
         }
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -339,7 +336,7 @@ class ChalkakNavHostTest {
     fun notificationsOpenFromHomeAndBackReturnsToHome() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -368,7 +365,7 @@ class ChalkakNavHostTest {
     fun repeatedBackClicksPopOnlyOneEntryAndBackWorksAfterTransition() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -423,7 +420,7 @@ class ChalkakNavHostTest {
     fun rapidHomeForwardClicksOnlyRunFirstRenderedCallback() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -445,7 +442,7 @@ class ChalkakNavHostTest {
             .fetchSemanticsNode()
             .config[SemanticsActions.OnClick]
             .action!!
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("오늘 인기있는 사진 더보기"))
         val displayClick = composeRule
             .onNodeWithContentDescription("오늘 인기있는 사진 더보기")
             .fetchSemanticsNode()
@@ -473,7 +470,7 @@ class ChalkakNavHostTest {
     fun selectingHomeWhileAlreadyHomeKeepsTheSameEntry() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -508,7 +505,7 @@ class ChalkakNavHostTest {
     fun rapidBottomTabSelectionsOnlyRunFirstRenderedCallbackAndTabsWorkAfterTransition() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -558,7 +555,7 @@ class ChalkakNavHostTest {
     fun rapidSignatureSubmissionsOpenOnlyOnePreview() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -599,7 +596,7 @@ class ChalkakNavHostTest {
     fun homeRankingLinksOpenPopularDisplayForTheirDates() {
         lateinit var navController: NavHostController
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -614,7 +611,7 @@ class ChalkakNavHostTest {
         composeRule.waitForIdle()
         val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
 
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(4)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("오늘 인기있는 사진 더보기"))
         composeRule.onNodeWithContentDescription("오늘 인기있는 사진 더보기").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             navController.currentDestination?.hasRoute<Display>() == true
@@ -629,7 +626,7 @@ class ChalkakNavHostTest {
             navController.currentDestination?.hasRoute<Home>() == true
         }
 
-        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HOME_CONTENT_TEST_TAG).performScrollToNode(hasContentDescription("어제 랭킹 더보기"))
         composeRule.onNodeWithContentDescription("어제 랭킹 더보기").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             navController.currentDestination?.hasRoute<Display>() == true
@@ -658,7 +655,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -724,7 +721,7 @@ class ChalkakNavHostTest {
         val uploadedDate = LocalDate.of(2026, 9, 22)
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -774,7 +771,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
         val notificationId = "019a0010-0000-7000-8000-000000000009"
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             navController = rememberNavController()
             ChalkakTheme {
                 ChalkakNavHost(
@@ -810,7 +807,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -851,7 +848,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -887,7 +884,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -929,7 +926,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -985,7 +982,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -1053,7 +1050,7 @@ class ChalkakNavHostTest {
         lateinit var navController: NavHostController
 
         composeRule.setContent {
-            val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+            val homeViewModel: HomeViewModel = hiltViewModel()
             LaunchedEffect(homeViewModel) { homeViewModel.startPreloading() }
             navController = rememberNavController()
             ChalkakTheme {
@@ -1101,8 +1098,6 @@ private object NoOpAnalyticsTracker : AnalyticsTracker {
     ) = Unit
 
     override fun trackBottomNavigationSelection(destination: String) = Unit
-
-    override fun trackHomeIssueLayoutExposed(isIssueOnTop: Boolean) = Unit
 
     override fun trackHomeInteraction(interaction: HomeInteraction) = Unit
 }

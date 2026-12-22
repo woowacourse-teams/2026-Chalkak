@@ -2,12 +2,7 @@ package com.stonefive.chalkak.feature.record
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeResult
@@ -16,10 +11,13 @@ import com.stonefive.chalkak.domain.model.PostCalendarItem
 import com.stonefive.chalkak.domain.repository.PhotoColorRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.RecordPreferenceRepository
+import com.stonefive.chalkak.domain.repository.UserRepository
 import com.stonefive.chalkak.feature.record.component.RecordPhotoStackStyle
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@HiltViewModel
 class RecordViewModel(
     private val repository: PostRepository,
     initialMonth: YearMonth = INITIAL_RECORD_MONTH,
@@ -43,6 +42,22 @@ class RecordViewModel(
     // 책자 속표지의 내 사인 주소. 받지 못하면 null.
     private val signatureLoader: suspend () -> String? = { null },
 ) : ViewModel() {
+    @Inject
+    constructor(
+        repository: PostRepository,
+        savedStateHandle: SavedStateHandle,
+        photoColorRepository: PhotoColorRepository,
+        preferenceRepository: RecordPreferenceRepository,
+        userRepository: UserRepository,
+    ) : this(
+        repository = repository,
+        savedStateHandle = savedStateHandle,
+        photoColorRepository = photoColorRepository,
+        preferenceRepository = preferenceRepository,
+        // 책자 속표지의 사인은 설정 화면과 같은 내 사인 API로 받는다.
+        signatureLoader = { userRepository.getMySignature().signatureUrl },
+    )
+
     private val _uiState = MutableStateFlow(
         RecordUiState(
             month = savedStateHandle
@@ -606,25 +621,6 @@ class RecordViewModel(
         private const val PHOTO_COLOR_BATCH_SIZE = 8
         private const val KEY_MONTH = "record_month"
         private const val KEY_SELECTED_DATE = "record_selected_date"
-
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                val container = application.appContainer
-                RecordViewModel(
-                    repository = container.postRepository,
-                    savedStateHandle = createSavedStateHandle(),
-                    photoColorRepository = container.photoColorRepository,
-                    preferenceRepository = container.recordPreferenceRepository,
-                    // 책자 속표지의 사인은 설정 화면과 같은 내 사인 API로 받는다.
-                    signatureLoader = {
-                        container.userRepository
-                            .getMySignature()
-                            .signatureUrl
-                    },
-                )
-            }
-        }
     }
 }
 
