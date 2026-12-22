@@ -4,6 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.CrashReporter
+import com.stonefive.chalkak.core.crash.CrashSessionState
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
 import com.stonefive.chalkak.core.notification.PendingNotificationNavigationStore
 import com.stonefive.chalkak.domain.model.SocialLoginProvider
@@ -74,7 +77,7 @@ class LoginScreenTest {
     @Test
     fun successfulLoginInvokesLoginSuccessCallback() {
         var loginSuccessCount = 0
-        val viewModel = LoginViewModel(FakeLoginRepository(), PendingNotificationNavigationStore())
+        val viewModel = LoginViewModel(FakeLoginRepository(), PendingNotificationNavigationStore(), NoOpCrashReporter)
         composeRule.setContent {
             ChalkakTheme {
                 LoginRoute(
@@ -96,7 +99,7 @@ class LoginScreenTest {
     @Test
     fun tappingGuestOptionInvokesGuestAccessCallback() {
         var guestAccessGranted = false
-        val viewModel = LoginViewModel(FakeLoginRepository(), PendingNotificationNavigationStore())
+        val viewModel = LoginViewModel(FakeLoginRepository(), PendingNotificationNavigationStore(), NoOpCrashReporter)
 
         composeRule.setContent {
             ChalkakTheme {
@@ -135,4 +138,15 @@ private class FakeLoginRepository : AuthRepository {
     }
 
     override suspend fun logout() = Unit
+}
+
+private object NoOpCrashReporter : CrashReporter {
+    override fun setUserId(userId: String?) = Unit
+
+    override fun setSessionState(state: CrashSessionState) = Unit
+
+    override fun recordNonFatal(
+        error: Throwable,
+        flow: CrashFlow,
+    ) = Unit
 }

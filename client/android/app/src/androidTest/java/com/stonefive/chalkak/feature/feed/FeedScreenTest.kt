@@ -3,6 +3,7 @@ package com.stonefive.chalkak.feature.feed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import com.stonefive.chalkak.domain.model.AiReviewFeedback
 import com.stonefive.chalkak.domain.model.Post
 import com.stonefive.chalkak.feature.aireview.AiReviewPhase
 import com.stonefive.chalkak.feature.aireview.AiReviewUiState
+import com.stonefive.chalkak.feature.feed.FeedPostEditFields
 import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -81,6 +83,7 @@ class FeedScreenTest {
                 CompositionLocalProvider(LocalPhotoTransitionCoordinator provides coordinator) {
                     FeedScreen(
                         uiState = state,
+                        postEditFields = emptyPostEditFields(),
                         onNavigateBack = {},
                         onDeleteClick = {},
                         onLikeClick = {},
@@ -109,6 +112,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = FeedUiState(isLoading = true),
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = {},
                     onDeleteClick = {},
                     onLikeClick = {},
@@ -263,6 +267,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = state,
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = {},
                     onDeleteClick = {},
                     onLikeClick = {},
@@ -295,6 +300,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = state,
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = {},
                     onDeleteClick = {},
                     onLikeClick = {},
@@ -317,6 +323,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = state,
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = {},
                     onDeleteClick = {},
                     onLikeClick = {},
@@ -338,6 +345,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = state,
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = {},
                     onDeleteClick = {},
                     onLikeClick = {},
@@ -401,6 +409,7 @@ class FeedScreenTest {
                 Box(modifier = Modifier.height(500.dp)) {
                     FeedScreen(
                         uiState = feedUiState.copy(aiReview = AiReviewUiState(phase = AiReviewPhase.Ready)),
+                        postEditFields = emptyPostEditFields(),
                         onNavigateBack = {},
                         onDeleteClick = {},
                         onLikeClick = {},
@@ -447,6 +456,7 @@ class FeedScreenTest {
             ChalkakTheme {
                 FeedScreen(
                     uiState = uiState,
+                    postEditFields = emptyPostEditFields(),
                     onNavigateBack = onNavigateBack,
                     onDeleteClick = onDeleteClick,
                     onLikeClick = onLikeClick,
@@ -492,4 +502,10 @@ private val feedUiState = FeedUiState(
         isLiked = false,
         topicDate = LocalDate.of(2026, 8, 3),
     ),
+)
+
+private fun emptyPostEditFields() = FeedPostEditFields(
+    title = TextFieldState(),
+    description = TextFieldState(),
+    instagramId = TextFieldState(),
 )

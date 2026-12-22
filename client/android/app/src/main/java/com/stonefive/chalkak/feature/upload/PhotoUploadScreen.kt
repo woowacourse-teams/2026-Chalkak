@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -79,9 +81,12 @@ fun PhotoUploadRoute(
     onSubmitted: (PhotoUploadSubmission) -> Unit,
     modifier: Modifier = Modifier,
     onReauthenticationRequired: () -> Unit = {},
+    sharedImage: String? = null,
+    incomingSharedImage: String? = null,
+    onIncomingSharedImageTaken: (String) -> Unit = {},
     viewModel: PhotoUploadViewModel = hiltViewModel<PhotoUploadViewModel, PhotoUploadViewModel.Factory>(
-        key = "photo-upload-$topicDate",
-    ) { factory -> factory.create(topicDate) },
+        key = "photo-upload-$topicDate-$sharedImage",
+    ) { factory -> factory.create(topicDate, sharedImage) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
@@ -91,21 +96,22 @@ fun PhotoUploadRoute(
         onCapturedImageCompleted = viewModel::onCapturedImageCompleted,
     )
 
-    LaunchedEffect(viewModel, photoPickerState) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                PhotoUploadUiEvent.NavigateBack -> {
-                    viewModel.reset()
-                    onBack()
-                }
+    // 이 화면에 있을 때 공유한 사진은 화면을 닫지 않고 바로 넣는다. 제출 중이면 끝난 뒤(실패해 남으면) 넣는다.
+    LaunchedEffect(incomingSharedImage, uiState.isSubmitting) {
+        val image = incomingSharedImage ?: return@LaunchedEffect
+        if (viewModel.takeSharedImage(image)) onIncomingSharedImageTaken(image)
+    }
 
-                PhotoUploadUiEvent.OpenGallery -> photoPickerState.openGallery()
-
-                PhotoUploadUiEvent.OpenCamera -> photoPickerState.openCamera()
-
-                PhotoUploadUiEvent.ReauthenticationRequired -> onReauthenticationRequired()
-            }
+    LaunchedEffect(uiState.isReauthenticationRequired) {
+        if (uiState.isReauthenticationRequired) {
+            onReauthenticationRequired()
+            viewModel.reauthenticationHandled()
         }
+    }
+
+    val close = {
+        viewModel.reset()
+        onBack()
     }
 
     LaunchedEffect(uiState.completedSubmission) {
@@ -132,10 +138,27 @@ fun PhotoUploadRoute(
         uiState = uiState.copy(
             isCameraAvailable = photoPickerState.isCameraAvailable,
         ),
+        captionState = viewModel.captionState,
+        descriptionState = viewModel.descriptionState,
+        instagramIdState = viewModel.instagramIdState,
         onAction = viewModel::onAction,
+        onBackClick = {
+            if (viewModel.onBackRequested()) close()
+        },
+        onGalleryClick = {
+            if (!uiState.isSubmitting) photoPickerState.openGallery()
+        },
+        onCameraClick = {
+            if (!uiState.isSubmitting) photoPickerState.openCamera()
+        },
         onRetryTopicLoad = viewModel::retryTopicLoad,
         onPhotoClick = viewModel::onPhotoClick,
-        onDiscardConfirmed = viewModel::onDiscardConfirmed,
+        onDiscardConfirmed = {
+            if (uiState.showsDiscardConfirmation && !uiState.isSubmitting) {
+                viewModel.onDiscardConfirmed()
+                close()
+            }
+        },
         onDiscardDismissed = viewModel::onDiscardDismissed,
         modifier = modifier,
     )
@@ -160,12 +183,18 @@ private class PhotoPickerState(
 @Composable
 fun PhotoUploadScreen(
     uiState: PhotoUploadUiState,
+    captionState: TextFieldState,
+    descriptionState: TextFieldState,
+    instagramIdState: TextFieldState,
     onAction: (PhotoUploadUiAction) -> Unit,
     modifier: Modifier = Modifier,
     onRetryTopicLoad: () -> Unit = {},
     onPhotoClick: () -> Unit = {},
     onDiscardConfirmed: () -> Unit = {},
     onDiscardDismissed: () -> Unit = {},
+    onBackClick: () -> Unit = {},
+    onGalleryClick: () -> Unit = {},
+    onCameraClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     var isCaptionFocused by remember { mutableStateOf(false) }
@@ -178,7 +207,7 @@ fun PhotoUploadScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // 이야기 칸과 그 아래 인스타그램 ID 칸은 화면 맨 아래 입력칸이라, 포커스를 받거나 키보드가 올라오거나 줄이 늘면
+    // 이야기 칸과 그 아래 인스타그램 ID 칸은 화면 맨 아래 입력칸이라, 포커스를 받거나 키보드가 올라오거나 아래 내용이 펼쳐지면
     // 끝까지 따라 내려간다. 하드웨어 키보드는 키보드 높이가 0이므로 높이와 상관없이 따라가야 칸이 전시하기 버튼에 가리지 않는다.
     // 근거: 이슈 #945, #939
     val isBottomInputFocused = isDescriptionFocused || isInstagramIdFocused
@@ -193,7 +222,7 @@ fun PhotoUploadScreen(
         if (isBackPending && imeTargetBottom == 0) {
             withFrameNanos { }
             isBackPending = false
-            onAction(PhotoUploadUiAction.BackClicked)
+            onBackClick()
         }
     }
 
@@ -205,7 +234,7 @@ fun PhotoUploadScreen(
             focusManager.clearFocus()
             keyboardController?.hide()
         } else {
-            onAction(PhotoUploadUiAction.BackClicked)
+            onBackClick()
         }
     }
 
@@ -258,6 +287,9 @@ fun PhotoUploadScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = PhotoUploadBottomButtonSpace)
+                    // 전시하기 버튼은 내비게이션 바 위에 놓이므로 내용 끝도 같은 만큼 올린다.
+                    // 키보드가 열리면 키보드 높이에 내비게이션 바가 포함돼 imePadding이 나머지만 더한다. 근거: 이슈 #1109
+                    .navigationBarsPadding()
                     .imePadding()
                     .verticalScroll(scrollState)
                     .imeNestedScroll(),
@@ -266,8 +298,8 @@ fun PhotoUploadScreen(
                     selectedImage = uiState.selectedImage,
                     topicTitle = uiState.topicTitle,
                     isCameraAvailable = uiState.isCameraAvailable,
-                    onGalleryClick = { onAction(PhotoUploadUiAction.GalleryClicked) },
-                    onCameraClick = { onAction(PhotoUploadUiAction.CameraClicked) },
+                    onGalleryClick = onGalleryClick,
+                    onCameraClick = onCameraClick,
                     modifier = Modifier.fillMaxWidth(),
                     selectedEdit = uiState.selectedEdit,
                     isPhotoEditable = !uiState.isSubmitting,
@@ -283,8 +315,7 @@ fun PhotoUploadScreen(
                     PhotoUploadSectionLabel(text = "제목")
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
                     ChalkakTextField(
-                        value = uiState.caption,
-                        onValueChange = { onAction(PhotoUploadUiAction.CaptionChanged(it)) },
+                        state = captionState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isCaptionFocused = it.isFocused }
@@ -294,6 +325,7 @@ fun PhotoUploadScreen(
                         textStyle = ChalkakTheme.typography.subheadline,
                         singleLine = true,
                         maxLength = CAPTION_MAX_LENGTH,
+                        inputTransformation = PhotoUploadCaptionInputTransformation,
                     )
 
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.lg))
@@ -301,8 +333,7 @@ fun PhotoUploadScreen(
                     PhotoUploadSectionLabel(text = "이야기")
                     Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
                     ChalkakTextField(
-                        value = uiState.description,
-                        onValueChange = { onAction(PhotoUploadUiAction.DescriptionChanged(it)) },
+                        state = descriptionState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isDescriptionFocused = it.isFocused }
@@ -310,8 +341,10 @@ fun PhotoUploadScreen(
                         placeholder = "작품 이야기는 선택이에요.",
                         enabled = !uiState.isSubmitting,
                         textStyle = ChalkakTheme.typography.subheadline,
-                        minLines = DESCRIPTION_MIN_LINES,
-                        maxLines = DESCRIPTION_MAX_LINES,
+                        // 높이를 고정하고 넘치는 줄은 칸 안에서 스크롤한다. 칸이 커지면 엔터마다 화면 전체가 다시 측정되고
+                        // 맨 아래로 따라 내리는 스크롤이 겹쳐 프레임이 밀렸다. 근거: 이슈 #1110
+                        minLines = DESCRIPTION_LINES,
+                        maxLines = DESCRIPTION_LINES,
                         maxLength = DESCRIPTION_MAX_LENGTH,
                         // 서버가 이야기 길이를 code point로 검증하므로 같은 단위로 제한한다.
                         lengthMetric = ChalkakTextLengthMetric.CODE_POINTS,
@@ -321,8 +354,8 @@ fun PhotoUploadScreen(
 
                     InstagramConsentSection(
                         state = uiState.instagramConsent,
+                        instagramIdState = instagramIdState,
                         onAgreedChange = { onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(it)) },
-                        onInstagramIdChange = { onAction(PhotoUploadUiAction.InstagramIdChanged(it)) },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !uiState.isSubmitting,
                         onInstagramIdFocusChange = { isInstagramIdFocused = it },
@@ -503,8 +536,7 @@ const val PHOTO_UPLOAD_DESCRIPTION_TAG = "photoUploadDescription"
 
 private const val CAPTION_MAX_LENGTH = 10
 private const val DESCRIPTION_MAX_LENGTH = 150
-private const val DESCRIPTION_MIN_LINES = 3
-private const val DESCRIPTION_MAX_LINES = 8
+private const val DESCRIPTION_LINES = 3
 private val PhotoUploadContentHorizontalPadding = 22.dp
 private val PhotoUploadBottomButtonSpace = 104.dp
 private val PhotoUploadSubmitButtonPadding = 26.dp
@@ -522,6 +554,9 @@ private fun PhotoUploadScreenEmptyPreview() {
     ChalkakTheme {
         PhotoUploadScreen(
             uiState = PhotoUploadUiState(),
+            captionState = rememberTextFieldState(),
+            descriptionState = rememberTextFieldState(),
+            instagramIdState = rememberTextFieldState(),
             onAction = {},
         )
     }
@@ -538,9 +573,10 @@ private fun PhotoUploadScreenSelectedPreview() {
         PhotoUploadScreen(
             uiState = PhotoUploadUiState(
                 selectedImage = drawableResourceUrl(R.drawable.preview_photo),
-                caption = "전선 사이로 빠져나온 하늘",
-                description = "퇴근길에 만난 노을을 담았어요.",
             ),
+            captionState = rememberTextFieldState("전선 사이로 빠져나온 하늘"),
+            descriptionState = rememberTextFieldState("퇴근길에 만난 노을을 담았어요."),
+            instagramIdState = rememberTextFieldState(),
             onAction = {},
         )
     }

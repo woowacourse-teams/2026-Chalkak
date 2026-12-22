@@ -28,6 +28,9 @@
             android:name="google_analytics_automatic_screen_reporting_enabled"
             android:value="false" />
         <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="${CRASHLYTICS_COLLECTION_ENABLED}" />
+        <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="moderation_push" />
         <meta-data
@@ -48,6 +51,14 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 갤러리 등 다른 앱에서 사진 한 장을 공유받아 업로드를 연다(#1116). 여러 장 공유(SEND_MULTIPLE)는 받지 않는다. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 

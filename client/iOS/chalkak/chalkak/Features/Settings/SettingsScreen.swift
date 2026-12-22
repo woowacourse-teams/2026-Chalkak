@@ -4,19 +4,35 @@ import SwiftUI
 enum SettingsAccountDialog: Equatable {
     case logout
     case withdraw
+    /// 회원탈퇴 첫 확인 뒤에 한 번 더 묻는 최종 확인. 여기서 확인해야 탈퇴 API를 호출한다.
+    case withdrawFinal
 
     var title: String {
         switch self {
         case .logout: "로그아웃"
         case .withdraw: "회원탈퇴"
+        case .withdrawFinal: "회원탈퇴"
         }
     }
 
     var message: String {
         switch self {
         case .logout: "로그아웃하면 다시 로그인해야 찰칵을 이용할 수 있어요."
-        case .withdraw: "회원탈퇴하면 계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요."
+        case .withdraw: "계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요."
+        case .withdrawFinal: "정말 회원탈퇴 하시겠습니까?"
         }
+    }
+
+    var confirmTitle: String {
+        switch self {
+        case .logout: "로그아웃"
+        case .withdraw: "회원탈퇴"
+        case .withdrawFinal: "탈퇴하기"
+        }
+    }
+
+    var isDestructive: Bool {
+        self != .logout
     }
 }
 
@@ -55,7 +71,7 @@ struct SettingsScreen: View {
             presenting: viewModel.viewState.accountDialog
         ) { accountDialog in
             Button("취소", role: .cancel, action: viewModel.dismissAccountDialog)
-            Button(accountDialog.title, role: accountDialog == .withdraw ? .destructive : nil) {
+            Button(accountDialog.confirmTitle, role: accountDialog.isDestructive ? .destructive : nil) {
                 Task { await viewModel.confirmAccountAction(for: accountDialog) }
             }
         } message: { accountDialog in

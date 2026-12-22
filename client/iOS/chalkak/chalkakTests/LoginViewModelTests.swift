@@ -56,6 +56,42 @@ struct LoginViewModelTests {
         #expect(viewModel.state.status == .guestAccessGranted)
     }
 
+    @Test("로그인 중 예상 못한 오류는 login 흐름으로 보낸다")
+    func reportsUnexpectedLoginError() async throws {
+        let repository = MockAuthRepository(loginResult: .signUpRequired)
+        repository.loginError = UnexpectedTestError()
+        let reporter = RecordingCrashReporter()
+        let viewModel = LoginViewModel(
+            authRepository: repository,
+            googleLoginClient: MockSocialLoginClient(token: "google-token"),
+            kakaoLoginClient: MockSocialLoginClient(token: "kakao-token"),
+            crashReporter: reporter
+        )
+
+        viewModel.login(provider: .google)
+        try await waitUntil { viewModel.state.errorMessage != nil }
+
+        #expect(reporter.nonFatalFlows == [.login])
+    }
+
+    @Test("네트워크 연결 실패로 로그인이 안 되면 보내지 않는다")
+    func skipsNetworkLoginError() async throws {
+        let repository = MockAuthRepository(loginResult: .signUpRequired)
+        repository.loginError = AuthRepositoryError.requestFailed
+        let reporter = RecordingCrashReporter()
+        let viewModel = LoginViewModel(
+            authRepository: repository,
+            googleLoginClient: MockSocialLoginClient(token: "google-token"),
+            kakaoLoginClient: MockSocialLoginClient(token: "kakao-token"),
+            crashReporter: reporter
+        )
+
+        viewModel.login(provider: .google)
+        try await waitUntil { viewModel.state.errorMessage != nil }
+
+        #expect(reporter.nonFatals.isEmpty)
+    }
+
     @Test("navigation 완료 후 로그인 상태를 초기화하면 다시 제출할 수 있다")
     func resetAfterNavigationRestoresIdleState() async throws {
         let repository = MockAuthRepository(loginResult: .authenticated(userID: "unused"))
@@ -95,6 +131,7 @@ private final class MockAuthRepository: AuthRepository {
     private(set) var loginToken: String?
     private(set) var loginRawNonce: String?
     private(set) var didContinueAsGuest = false
+    var loginError: Error?
 
     init(loginResult: SocialLoginResult) {
         self.loginResult = loginResult
@@ -108,6 +145,7 @@ private final class MockAuthRepository: AuthRepository {
         loginProvider = provider
         loginToken = idToken
         loginRawNonce = rawNonce
+        if let loginError { throw loginError }
         return loginResult
     }
 

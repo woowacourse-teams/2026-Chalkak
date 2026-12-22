@@ -2,7 +2,6 @@ package com.stonefive.chalkak.feature.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakBottomBarItem
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeQuery
@@ -22,12 +21,10 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
@@ -53,9 +50,6 @@ class TodayViewModel(
     private val _uiState = MutableStateFlow(TodayUiState())
     val uiState: StateFlow<TodayUiState> = _uiState.asStateFlow()
 
-    private val _uiEvent = Channel<TodayUiEvent>(Channel.BUFFERED)
-    val uiEvent = _uiEvent.receiveAsFlow()
-
     private var latestLoadGeneration = 0
     private var todayContentRevision = 0
     private var loadedDate: LocalDate? = null
@@ -73,24 +67,16 @@ class TodayViewModel(
 
     fun onAction(action: TodayUiAction) {
         when (action) {
-            TodayUiAction.AddClicked -> sendUiEvent(TodayUiEvent.OpenPhotoUpload)
-
             TodayUiAction.RetryClicked -> loadToday()
-
             TodayUiAction.RefreshRequested -> refreshToday()
-
-            is TodayUiAction.BottomBarSelected -> {
-                if (action.item == ChalkakBottomBarItem.HOME) {
-                    refreshToday()
-                } else {
-                    sendUiEvent(TodayUiEvent.NavigateToBottomBar(action.item))
-                }
-            }
-
             is TodayUiAction.EndThresholdChanged -> updateEndThreshold(action.isReached)
-
             is TodayUiAction.LikeClicked -> updateLike(action.photoId)
         }
+    }
+
+    /** 홈에서 홈 탭을 다시 누르면 오늘 목록을 랜덤으로 새로 불러온다. */
+    fun onHomeTabReselected() {
+        refreshToday()
     }
 
     fun onMessageShown(messageId: Long) {
@@ -402,10 +388,6 @@ class TodayViewModel(
                 pendingMessage = nextToast(LIKE_ERROR_MESSAGE),
             )
         }
-    }
-
-    private fun sendUiEvent(event: TodayUiEvent) {
-        viewModelScope.launch { _uiEvent.send(event) }
     }
 
     private fun HomeFailure.toInitialError(): TodayInitialError = when (this) {
