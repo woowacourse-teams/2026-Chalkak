@@ -23,12 +23,6 @@ final class HomeViewModel {
     private var aiReviewGeneration = 0
     private var aiReviewRevision = 0
     private var aiReviewDeadline: Date?
-    private let loadIssueExperiment: @MainActor () async -> HomeIssueExperiment
-    private let onIssueExperimentExposed: @MainActor (Bool) -> Void
-    private var issueExperiment: HomeIssueExperiment?
-    private var isResolvingIssueExperiment = false
-    private var isPresented = false
-    private var hasReportedIssueExposure = false
 
     var hasAIReviewRepository: Bool { aiReviewRepository != nil }
 
@@ -103,15 +97,9 @@ final class HomeViewModel {
         isAuthenticated: @escaping @MainActor () -> Bool = { KeychainSessionStore.hasAuthenticatedSession() },
         aiReviewRepository: (any AIReviewRepository)? = nil,
         aiReviewNow: @escaping @MainActor () -> Date = { Date() },
-        aiReviewSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        loadIssueExperiment: @escaping @MainActor () async -> HomeIssueExperiment = { HomeIssueExperiment() },
-        onIssueExperimentExposed: @escaping @MainActor (Bool) -> Void = { _ in }
+        aiReviewSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        var state = initialState ?? HomeViewState(date: dateProvider())
-        if initialState == nil {
-            state.isIssueLayoutResolved = false
-        }
-        viewState = state
+        viewState = initialState ?? HomeViewState(date: dateProvider())
         self.loader = loader
         self.uploadedPhotoStore = uploadedPhotoStore
         self.dateProvider = dateProvider
@@ -119,15 +107,17 @@ final class HomeViewModel {
         self.aiReviewRepository = aiReviewRepository
         self.aiReviewNow = aiReviewNow
         self.aiReviewSleep = aiReviewSleep
-        self.loadIssueExperiment = loadIssueExperiment
-        self.onIssueExperimentExposed = onIssueExperimentExposed
     }
 
-    /// 맨 위 사진 카드를 눌렀을 때 열 피드. 카드는 오늘 내가 올린 게시물이라 승인·검수 대기 모두 내 게시물로 연다.
-    /// 사진 상태가 아니거나 게시물 ID를 모르면 nil이고, 이때 카드는 눌리지 않는다.
-    /// 예: `.photo(postID: "post-1")` → 게시물 "post-1", 내 게시물, 카드 썸네일을 자리 표시로 한 피드.
+    /// 맨 위 사진 카드를 눌렀을 때 열 피드. 카드는 오늘 내가 올린 게시물이라 내 게시물로 연다.
+    /// 사진 상태가 아니거나, 검수 대기이거나(승인 전 게시물은 작성자도 피드에서 볼 수 없다, POST-007),
+    /// 게시물 ID를 모르면 nil이고, 이때 카드는 눌리지 않는다.
+    /// 예: 승인된 `.photo(postID: "post-1")` → 게시물 "post-1", 내 게시물, 카드 썸네일을 자리 표시로 한 피드.
+    ///     검수 대기 `.photo(postID: "post-2", isPending: true)` → nil.
     func heroFeedTarget() -> FeedTarget? {
-        guard case let .photo(photo) = viewState.hero, let postID = photo.postID else { return nil }
+        guard case let .photo(photo) = viewState.hero,
+              !photo.isPending,
+              let postID = photo.postID else { return nil }
         return FeedTarget(
             postID: postID,
             isOwnedByCurrentUser: true,
@@ -139,32 +129,41 @@ final class HomeViewModel {
         )
     }
 
+    /// 피드에서 내 게시물을 지웠을 때 홈에서 그 게시물을 뺀다. `ContentView.handleDeletedPost`가 부른다.
+    /// - 지운 게시물이 맨 위 카드(`viewState.hero`)면 AI 리뷰 조회를 멈추고 카드를 불러오는 중(`.loading`)으로 바꾼다.
+    ///   이 변경은 돌려준 Task를 기다리기 전에 끝난다. 그래서 피드가 닫혀 홈이 먼저 다시 보여도 `feedbackPostID`가 nil이라
+    ///   홈 화면이 지운 게시물의 AI 리뷰를 조회하지 않는다(조회하면 서버가 404를 돌려줘 안내창이 뜬다. 근거: 이슈 #1069).
+    /// - 이번 주 기록(`viewState.week`)에서도 뺀다.
+    /// - 맨 위 카드를 지웠으면 홈을 다시 불러와 맨 위 카드에 무엇을 보일지 서버 결과로 정한다. 돌려준 Task가 이 다시 불러오기다.
+    /// - 다른 날 게시물이면 다시 불러오지 않는다. 다시 불러오다 캘린더 조회가 실패하면 멀쩡한 오늘 사진이 `.error`로 바뀌기 때문이다.
+    ///   이때 돌려준 Task는 바로 끝난다. 단, 이미 불러오는 중이면 그 결과가 지운 게시물을 다시 넣을 수 있어 멈추고 새로 불러온다.
+    /// 예: 맨 위 카드가 게시물 "10"일 때 `removeDeletedPost("10")` → 바로 `hero == .loading`,
+    ///     다시 불러온 캘린더에 오늘 게시물이 없으면 `.empty`. 다른 날 게시물을 지우면 맨 위 카드와 AI 리뷰는 그대로다.
+    @discardableResult
+    func removeDeletedPost(_ postID: String) -> Task<Void, Never> {
+        let removesHero: Bool
+        if case let .photo(photo) = viewState.hero, photo.postID == postID {
+            removesHero = true
+            cancelAIReview()
+            aiReviewPostID = nil
+            viewState.aiReview = HomeAIReviewState()
+            viewState.hero = .loading
+        } else {
+            removesHero = false
+        }
+        for index in viewState.week.indices where viewState.week[index].post?.postId == postID {
+            viewState.week[index].post = nil
+        }
+        guard removesHero || loadTask != nil else { return Task {} }
+        // 삭제 전에 시작한 불러오기는 지운 게시물을 다시 넣을 수 있어 멈추고 새로 불러온다.
+        cancelHomeLoading()
+        return Task { [weak self] in
+            await self?.load(showRefreshIndicator: false)
+        }
+    }
+
     func resume() async {
-        await resolveIssueExperiment()
         await load(showRefreshIndicator: false)
-    }
-
-    /// 홈 ViewModel은 화면이 보이기 전에 미리 불러오므로 실제로 홈을 본 뒤에만 노출로 센다.
-    func markPresented() {
-        isPresented = true
-        reportIssueExposureIfNeeded()
-    }
-
-    private func resolveIssueExperiment() async {
-        guard issueExperiment == nil, !isResolvingIssueExperiment else { return }
-        isResolvingIssueExperiment = true
-        let experiment = await loadIssueExperiment()
-        issueExperiment = experiment
-        isResolvingIssueExperiment = false
-        viewState.isIssueOnTop = experiment.isIssueOnTop
-        viewState.isIssueLayoutResolved = true
-        reportIssueExposureIfNeeded()
-    }
-
-    private func reportIssueExposureIfNeeded() {
-        guard let issueExperiment, isPresented, !hasReportedIssueExposure, issueExperiment.isAssigned else { return }
-        hasReportedIssueExposure = true
-        onIssueExperimentExposed(issueExperiment.isIssueOnTop)
     }
 
     func refresh() async {
@@ -351,10 +350,7 @@ final class HomeViewModel {
         let request = generation
         if date != viewState.date || authenticated != viewState.isAuthenticated {
             cancelAIReview()
-            let previous = viewState
             viewState = HomeViewState(date: date)
-            viewState.isIssueOnTop = previous.isIssueOnTop
-            viewState.isIssueLayoutResolved = previous.isIssueLayoutResolved
         }
         viewState.isAuthenticated = authenticated
         viewState.isRefreshing = showRefreshIndicator

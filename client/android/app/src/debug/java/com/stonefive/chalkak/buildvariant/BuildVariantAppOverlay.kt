@@ -15,9 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
+import com.stonefive.chalkak.domain.developer.DeveloperAuthRepository
 import com.stonefive.chalkak.feature.developertools.TokenRefreshIndicator
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
 
 /**
@@ -27,8 +31,12 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun BuildVariantAppOverlay(modifier: Modifier = Modifier) {
-    val application = LocalContext.current.applicationContext as ChalkakApplication
-    val repository = application.appContainer.buildVariantServices.developerAuthRepository
+    val context = LocalContext.current
+    val repository = remember(context) {
+        EntryPointAccessors
+            .fromApplication<BuildVariantEntryPoint>(context.applicationContext)
+            .developerAuthRepository()
+    }
     val history by repository.refreshHistory.collectAsStateWithLifecycle()
     var shownCount by remember { mutableIntStateOf(history.count) }
     var visible by remember { mutableStateOf(false) }
@@ -53,6 +61,13 @@ fun BuildVariantAppOverlay(modifier: Modifier = Modifier) {
                 .padding(top = ChalkakTheme.spacing.sm),
         )
     }
+}
+
+/** debug 전용 표시가 쓰는 개발자 인증 저장소. */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface BuildVariantEntryPoint {
+    fun developerAuthRepository(): DeveloperAuthRepository
 }
 
 private const val INDICATOR_VISIBLE_MILLIS = 2_000L

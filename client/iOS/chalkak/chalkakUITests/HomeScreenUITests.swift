@@ -152,19 +152,36 @@ final class HomeScreenUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["home.notifications"].waitForExistence(timeout: 5))
 
+        // 탭 바에 가리지 않도록 캐러셀을 화면 가운데 위쪽까지 올린다.
+        let scrollStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let scrollEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let first = app.buttons["이슈 1"]
-        for _ in 0..<8 where !first.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !first.exists || first.frame.minY > app.frame.height * 0.6 {
+            scrollStart.press(forDuration: 0.1, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         XCTAssertTrue(first.isHittable)
         XCTAssertFalse(app.buttons["이슈 11"].exists)
 
-        let nextPage = app.buttons["이슈 11"]
-        for _ in 0..<20 where !nextPage.isHittable { app.swipeUp() }
-        XCTAssertTrue(nextPage.isHittable)
+        // 보이는 카드를 잡고 왼쪽으로 끌어 한 장씩 넘긴다.
+        func swipeIssue(from index: Int) {
+            let card = app.buttons["이슈 \(index)"]
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            card.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.2)).press(
+                forDuration: 0.1,
+                thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.25)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.2
+            )
+        }
 
+        for index in 1..<11 { swipeIssue(from: index) }
+        XCTAssertTrue(app.buttons["이슈 11"].waitForExistence(timeout: 5))
+
+        for index in 11..<20 { swipeIssue(from: index) }
         let last = app.buttons["이슈 20"]
-        for _ in 0..<20 where !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
         XCTAssertTrue(last.isHittable)
-        for _ in 0..<3 { app.swipeUp() }
+        for _ in 0..<3 { swipeIssue(from: 20) }
         XCTAssertFalse(app.buttons["이슈 21"].exists)
         XCTAssertFalse(app.otherElements["home.issue.loadingMore"].exists)
         XCTAssertFalse(app.buttons["home.issue.retry"].exists)
@@ -172,9 +189,9 @@ final class HomeScreenUITests: XCTestCase {
     }
 
     @MainActor
-    func testSwipingTopIssueCarouselKeepsScrollPosition() {
+    func testSwipingIssueCarouselKeepsScrollPosition() {
         let app = XCUIApplication()
-        app.launchArguments = ["-test-home-preview", "-test-home-issue-top", "-test-home-banner-state", "pagination"]
+        app.launchArguments = ["-test-home-preview", "-test-home-banner-state", "pagination"]
         app.launch()
         XCTAssertTrue(app.buttons["home.notifications"].waitForExistence(timeout: 5))
 

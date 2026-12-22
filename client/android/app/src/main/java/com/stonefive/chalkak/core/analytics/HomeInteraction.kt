@@ -1,6 +1,6 @@
 package com.stonefive.chalkak.core.analytics
 
-/** 홈 A/B 테스트에서 비교하는 사용자 행동. position은 1부터 센다. */
+/** 홈에서 집계하는 사용자 행동. position은 1부터 센다. */
 sealed interface HomeInteraction {
     val eventName: String
     val parameters: Map<String, Any>

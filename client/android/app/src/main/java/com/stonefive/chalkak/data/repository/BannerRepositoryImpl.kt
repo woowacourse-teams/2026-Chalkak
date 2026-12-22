@@ -9,8 +9,11 @@ import com.stonefive.chalkak.domain.model.BannerPage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeResult
 import com.stonefive.chalkak.domain.repository.BannerRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class BannerRepositoryImpl(
+@Singleton
+class BannerRepositoryImpl @Inject constructor(
     private val api: BannerApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : BannerRepository {

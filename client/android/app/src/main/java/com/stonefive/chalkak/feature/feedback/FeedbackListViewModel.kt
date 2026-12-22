@@ -1,16 +1,14 @@
 package com.stonefive.chalkak.feature.feedback
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.FeedbackInquiry
 import com.stonefive.chalkak.domain.model.FeedbackInquiryException
 import com.stonefive.chalkak.domain.model.FeedbackInquiryFailure
 import com.stonefive.chalkak.domain.model.FeedbackInquiryPage
 import com.stonefive.chalkak.domain.repository.FeedbackRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +23,8 @@ import kotlinx.coroutines.launch
  * - [refresh]: 첫 페이지부터 다시 불러와 목록을 바꾼다(접수 성공·삭제 성공·당겨 새로고침).
  * - [loadNextPage]: `hasNext`면 `currentPage + 1`을 불러와 이어 붙이고, 이미 있는 문의 ID는 한 번만 둔다.
  */
-class FeedbackListViewModel(private val repository: FeedbackRepository) : ViewModel() {
+@HiltViewModel
+class FeedbackListViewModel @Inject constructor(private val repository: FeedbackRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(FeedbackListUiState())
     val uiState: StateFlow<FeedbackListUiState> = _uiState.asStateFlow()
 
@@ -116,15 +115,6 @@ class FeedbackListViewModel(private val repository: FeedbackRepository) : ViewMo
     /** Route가 로그인 화면으로 보낸 뒤 부른다. 같은 상태로 다시 이동하지 않게 한다. */
     fun reauthenticationHandled() {
         _uiState.update { it.copy(isReauthenticationRequired = false) }
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                FeedbackListViewModel(application.appContainer.feedbackRepository)
-            }
-        }
     }
 }
 

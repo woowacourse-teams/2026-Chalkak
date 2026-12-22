@@ -1,11 +1,7 @@
 package com.stonefive.chalkak.feature.display
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeLike
@@ -16,6 +12,10 @@ import com.stonefive.chalkak.domain.model.PostContent
 import com.stonefive.chalkak.domain.model.PostPage
 import com.stonefive.chalkak.domain.model.PostSort
 import com.stonefive.chalkak.domain.repository.PostRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@HiltViewModel(assistedFactory = DisplayViewModel.Factory::class)
 class DisplayViewModel(
     private val repository: PostRepository,
     private val initialDate: LocalDate? = null,
@@ -33,6 +34,21 @@ class DisplayViewModel(
     private val dateProvider: () -> LocalDate = { LocalDate.now(KST) },
     firstTopicDate: LocalDate = FIRST_TOPIC_DATE,
 ) : ViewModel() {
+    @AssistedInject
+    constructor(
+        @Assisted initialDate: LocalDate?,
+        @Assisted initialSort: PostSort,
+        repository: PostRepository,
+    ) : this(repository, initialDate, initialSort)
+
+    @AssistedFactory
+    interface Factory {
+        fun create(
+            initialDate: LocalDate?,
+            initialSort: PostSort,
+        ): DisplayViewModel
+    }
+
     private val _uiState = MutableStateFlow(DisplayUiState(earliestDate = firstTopicDate))
     val uiState: StateFlow<DisplayUiState> = _uiState.asStateFlow()
 
@@ -701,22 +717,6 @@ class DisplayViewModel(
     }
 
     companion object {
-        fun factory(
-            initialDate: LocalDate? = null,
-            initialSort: PostSort = PostSort.RANDOM,
-        ) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                DisplayViewModel(
-                    repository = application.appContainer.postRepository,
-                    initialDate = initialDate,
-                    initialSort = initialSort,
-                )
-            }
-        }
-
-        val Factory = factory()
-
         /**
          * 서비스의 첫 주제 날짜(KST). 이보다 이전 날짜로는 이동하거나 고를 수 없다.
          * 주제 날짜 목록을 알려주는 API가 없어 앱에 고정한다.

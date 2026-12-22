@@ -1,10 +1,9 @@
 package com.stonefive.chalkak.feature.signature
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +12,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
+@HiltViewModel
 class SignatureViewModel(private val pngEncoder: SignaturePngEncoder) : ViewModel() {
+    @Inject
+    constructor() : this(pngEncoder = AndroidSignaturePngEncoder())
+
     private val _uiState = MutableStateFlow(SignatureUiState())
     val uiState: StateFlow<SignatureUiState> = _uiState.asStateFlow()
 
@@ -104,14 +107,4 @@ class SignatureViewModel(private val pngEncoder: SignaturePngEncoder) : ViewMode
         xRatio = xRatio.coerceIn(0f, 1f),
         yRatio = yRatio.coerceIn(0f, 1f),
     )
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                SignatureViewModel(
-                    pngEncoder = AndroidSignaturePngEncoder(),
-                )
-            }
-        }
-    }
 }

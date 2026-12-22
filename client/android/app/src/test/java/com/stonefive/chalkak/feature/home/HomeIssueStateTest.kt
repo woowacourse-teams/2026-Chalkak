@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class HomeIssueLayoutTest {
+class HomeIssueStateTest {
     @Test
     fun `issue is shown while loading or with banners and hidden otherwise`() {
         assertTrue(state(bannerStatus = HomeSectionStatus.Loading).showsIssue)

@@ -6,7 +6,6 @@ import com.stonefive.chalkak.domain.model.AuthorPostsPage
 import com.stonefive.chalkak.domain.model.Banner
 import com.stonefive.chalkak.domain.model.BannerPage
 import com.stonefive.chalkak.domain.model.HomeFailure
-import com.stonefive.chalkak.domain.model.HomeIssueExperiment
 import com.stonefive.chalkak.domain.model.HomeLike
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.HomeResult
@@ -143,7 +142,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `승인된 사진 카드를 누르면 그 게시물을 내 게시물로 연다`() = runTest {
+    fun `승인된 사진 카드는 그대로 그 게시물 피드를 연다`() = runTest {
         // Given 맨 위 카드가 승인된 사진(게시물 ID "post-1", 썸네일 "https://cdn.example.com/thumb.webp")
         val repository = FakeHomeRepository().apply {
             records =
@@ -167,8 +166,8 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `검수 대기 사진 카드를 누르면 그 게시물을 내 게시물로 연다`() = runTest {
-        // Given 맨 위 카드가 검수 대기 사진(게시물 ID "post-2")
+    fun `검수 대기 사진 카드는 피드를 열지 않는다`() = runTest {
+        // Given 맨 위 카드가 검수 대기 사진(게시물 ID "post-2", PENDING)
         val repository = FakeHomeRepository().apply {
             records =
                 listOf(PostCalendarItem("post-2", TODAY, "https://cdn.example.com/pending.webp", PostStatus.PENDING))
@@ -176,10 +175,31 @@ class HomeViewModelTest {
         val viewModel = createViewModel(repository)
         advanceUntilIdle()
 
-        // When  맨 위 사진 카드를 누른다
+        // When  맨 위 사진 카드를 누른다(열 피드를 구한다)
         val target = viewModel.uiState.value.hero.feedTarget
 
-        // Then  피드 화면을 게시물 ID "post-2", 내 게시물로 연다
+        // Then  열 피드가 없음(null)
+        assertEquals(null, target)
+    }
+
+    @Test
+    fun `새로고침해 검수 대기가 승인으로 바뀌면 카드가 피드를 연다`() = runTest {
+        // Given 맨 위 카드가 검수 대기 사진 "post-2"이고, 서버의 오늘 게시물이 APPROVED로 바뀜
+        val repository = FakeHomeRepository().apply {
+            records =
+                listOf(PostCalendarItem("post-2", TODAY, "https://cdn.example.com/pending.webp", PostStatus.PENDING))
+        }
+        val viewModel = createViewModel(repository)
+        advanceUntilIdle()
+        repository.records =
+            listOf(PostCalendarItem("post-2", TODAY, "https://cdn.example.com/pending.webp", PostStatus.APPROVED))
+
+        // When  홈을 새로고침하고 맨 위 사진 카드를 누른다
+        viewModel.refresh()
+        advanceUntilIdle()
+        val target = viewModel.uiState.value.hero.feedTarget
+
+        // Then  열 피드가 게시물 ID "post-2", 내 게시물
         assertEquals("post-2", target?.postId)
         assertEquals(true, target?.isOwnedByCurrentUser)
     }
@@ -901,99 +921,11 @@ class HomeViewModelTest {
         assertFalse(viewModel.uiState.value.hasUnreadNotifications)
     }
 
-    @Test
-    fun `issue stays hidden until the experiment is resolved`() = runTest {
-        val experiment = CompletableDeferred<HomeIssueExperiment>()
-        val viewModel = createViewModel(
-            FakeHomeRepository(),
-            loadHomeIssueExperiment = { experiment.await() },
-        )
-        advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.showsIssue)
-
-        experiment.complete(HomeIssueExperiment(isIssueOnTop = true, isAssigned = true))
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.isIssueOnTop)
-        assertTrue(viewModel.uiState.value.isIssueLayoutResolved)
-    }
-
-    @Test
-    fun `issue layout survives sign out reset`() = runTest {
-        val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user"))
-        val viewModel = createViewModel(
-            FakeHomeRepository(),
-            session = session,
-            loadHomeIssueExperiment = { HomeIssueExperiment(isIssueOnTop = true, isAssigned = true) },
-        )
-        advanceUntilIdle()
-
-        session.value = UserSessionState.SignedOut
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.isIssueOnTop)
-        assertTrue(viewModel.uiState.value.isIssueLayoutResolved)
-    }
-
-    @Test
-    fun `issue exposure is reported once after home is presented`() = runTest {
-        val exposures = mutableListOf<Boolean>()
-        val viewModel = createViewModel(
-            FakeHomeRepository(),
-            loadHomeIssueExperiment = { HomeIssueExperiment(isIssueOnTop = true, isAssigned = true) },
-            onIssueExperimentExposed = { exposures += it },
-        )
-        advanceUntilIdle()
-        assertEquals(emptyList<Boolean>(), exposures)
-
-        viewModel.onResume()
-        viewModel.onPause()
-        viewModel.onResume()
-        advanceUntilIdle()
-
-        assertEquals(listOf(true), exposures)
-    }
-
-    @Test
-    fun `issue exposure is reported when the experiment resolves after presentation`() = runTest {
-        val experiment = CompletableDeferred<HomeIssueExperiment>()
-        val exposures = mutableListOf<Boolean>()
-        val viewModel = createViewModel(
-            FakeHomeRepository(),
-            loadHomeIssueExperiment = { experiment.await() },
-            onIssueExperimentExposed = { exposures += it },
-        )
-        viewModel.onResume()
-        advanceUntilIdle()
-        assertEquals(emptyList<Boolean>(), exposures)
-
-        experiment.complete(HomeIssueExperiment(isIssueOnTop = false, isAssigned = true))
-        advanceUntilIdle()
-
-        assertEquals(listOf(false), exposures)
-    }
-
-    @Test
-    fun `default config users are not reported as exposed`() = runTest {
-        val exposures = mutableListOf<Boolean>()
-        val viewModel = createViewModel(
-            FakeHomeRepository(),
-            onIssueExperimentExposed = { exposures += it },
-        )
-        viewModel.onResume()
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.isIssueLayoutResolved)
-        assertEquals(emptyList<Boolean>(), exposures)
-    }
-
     private fun createViewModel(
         repository: FakeHomeRepository,
         session: MutableStateFlow<UserSessionState> = MutableStateFlow(UserSessionState.Authenticated("user")),
         dateProvider: () -> LocalDate = { TODAY },
         notificationRepository: NotificationRepository? = null,
-        loadHomeIssueExperiment: suspend () -> HomeIssueExperiment = { HomeIssueExperiment() },
-        onIssueExperimentExposed: (Boolean) -> Unit = {},
         uploadedPhotoRepository: UploadedPostPhotoRepository? = null,
     ) = HomeViewModel(
         repository,
@@ -1003,8 +935,6 @@ class HomeViewModelTest {
         repository,
         dateProvider,
         notificationRepository,
-        loadHomeIssueExperiment = loadHomeIssueExperiment,
-        onIssueExperimentExposed = onIssueExperimentExposed,
         uploadedPhotoRepository = uploadedPhotoRepository,
     ).also {
         it.startPreloading()

@@ -54,6 +54,40 @@ struct FeedBackSwipeTrackingTests {
     }
 }
 
+struct FeedBackSwipeBeginTests {
+    @Test("오른쪽으로 민 스와이프는 백 스와이프로 시작한다")
+    func rightSwipeBegins() {
+        // Given 닫을 수 있는 상태의 화면
+        // When  속도 (가로 500, 세로 50)으로 민다
+        // Then  백 스와이프가 시작된다
+        #expect(FeedBackSwipeGesture.shouldBegin(velocity: CGPoint(x: 500, y: 50), canBegin: true))
+    }
+
+    @Test("위아래로 민 스와이프는 백 스와이프로 시작하지 않는다")
+    func verticalSwipeDoesNotBegin() {
+        // Given 닫을 수 있는 상태의 화면
+        // When  속도 (가로 100, 세로 600)으로 민다
+        // Then  시작하지 않고 스크롤로 넘어간다
+        #expect(!FeedBackSwipeGesture.shouldBegin(velocity: CGPoint(x: 100, y: 600), canBegin: true))
+    }
+
+    @Test("왼쪽으로 민 스와이프는 백 스와이프로 시작하지 않는다")
+    func leftSwipeDoesNotBegin() {
+        // Given 닫을 수 있는 상태의 화면
+        // When  속도 (가로 -500, 세로 0)으로 민다
+        // Then  시작하지 않는다
+        #expect(!FeedBackSwipeGesture.shouldBegin(velocity: CGPoint(x: -500, y: 0), canBegin: true))
+    }
+
+    @Test("닫는 중이거나 사진을 만지는 중이면 시작하지 않는다")
+    func cannotBeginDoesNotBegin() {
+        // Given 닫을 수 없는 상태
+        // When  속도 (가로 500, 세로 0)으로 민다
+        // Then  시작하지 않는다
+        #expect(!FeedBackSwipeGesture.shouldBegin(velocity: CGPoint(x: 500, y: 0), canBegin: false))
+    }
+}
+
 struct FeedBackSwipeReleaseTests {
     @Test("카드에 가까울수록 마무리 시간이 짧고 최대 0.3초 안에 끝난다")
     func finishesSoonerNearTarget() {

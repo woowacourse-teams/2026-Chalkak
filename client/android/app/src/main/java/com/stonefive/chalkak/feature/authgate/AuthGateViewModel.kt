@@ -1,19 +1,18 @@
 package com.stonefive.chalkak.feature.authgate
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class AuthGateViewModel(authRepository: AuthRepository) : ViewModel() {
+@HiltViewModel
+class AuthGateViewModel @Inject constructor(authRepository: AuthRepository) : ViewModel() {
     private val _uiState = MutableStateFlow<AuthGateUiState>(AuthGateUiState.Loading)
     val uiState: StateFlow<AuthGateUiState> = _uiState.asStateFlow()
 
@@ -34,15 +33,6 @@ class AuthGateViewModel(authRepository: AuthRepository) : ViewModel() {
                             AuthGateUiState.ReauthenticationRequired(sessionState.userId)
                     }
                 }
-        }
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                AuthGateViewModel(application.appContainer.authRepository)
-            }
         }
     }
 }

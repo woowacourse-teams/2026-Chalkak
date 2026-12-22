@@ -313,7 +313,7 @@ class DeveloperAuthRepositoryImplTest {
         ?.jsonPrimitive
         ?.content
 
-    // NetworkModule과 같은 순서로 붙인다. 실제 AuthorizationHeaderInterceptor는 https가 아니면 토큰을 빼므로
+    // BackendNetwork와 같은 순서로 붙인다. 실제 AuthorizationHeaderInterceptor는 https가 아니면 토큰을 빼므로
     // MockWebServer(http)에서는 같은 일을 하는 테스트용 인터셉터를 쓴다.
     private fun authenticatedClient(): OkHttpClient {
         val refreshApi = Retrofit

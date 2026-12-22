@@ -6,8 +6,11 @@ import com.stonefive.chalkak.data.remote.feedback.model.FeedbackDetailResponse
 import com.stonefive.chalkak.data.remote.feedback.model.FeedbackListResponse
 import com.stonefive.chalkak.data.remote.feedback.model.FeedbackSubmissionRequest
 import com.stonefive.chalkak.data.remote.feedback.model.FeedbackSubmissionResponse
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class FeedbackDataSourceImpl(
+@Singleton
+class FeedbackDataSourceImpl @Inject constructor(
     private val api: FeedbackApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : FeedbackDataSource {

@@ -48,11 +48,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakBottomBarItem
 import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakScreenBottomBar
 import com.stonefive.chalkak.core.designsystem.component.image.LocalPhotoTransitionCoordinator
@@ -106,7 +106,7 @@ fun RecordRoute(
     onNavigateToBottomBar: (ChalkakBottomBarItem) -> Unit,
     onNavigateToLogin: () -> Unit = {},
     modifier: Modifier = Modifier,
-    viewModel: RecordViewModel = viewModel(factory = RecordViewModel.Factory),
+    viewModel: RecordViewModel = hiltViewModel(),
     onOpenFeed: (String, String) -> Unit = { _, _ -> },
     deletedPostId: String? = null,
     onDeletedPostConsumed: () -> Unit = {},

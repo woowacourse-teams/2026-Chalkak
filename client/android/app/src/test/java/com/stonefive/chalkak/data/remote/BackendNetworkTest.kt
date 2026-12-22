@@ -16,7 +16,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class NetworkModuleTest {
+class BackendNetworkTest {
     @Test
     fun `public client never sends credentials or refreshes after unauthorized response`() {
         val store = object : SessionStore {
@@ -32,7 +32,7 @@ class NetworkModuleTest {
             override suspend fun clear(): Unit = error("must not clear session")
             override suspend fun requireReauthentication(userId: String): Unit = error("must not clear session")
         }
-        val network = NetworkModule("https://example.com/api/v1/", store)
+        val network = BackendNetwork("https://example.com/api/v1/", store)
         assertTrue(
             network.publicClient.interceptors
                 .isEmpty(),

@@ -1,11 +1,7 @@
 package com.stonefive.chalkak.feature.today
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakBottomBarItem
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
@@ -16,9 +12,12 @@ import com.stonefive.chalkak.domain.model.PostContent
 import com.stonefive.chalkak.domain.model.PostPage
 import com.stonefive.chalkak.domain.model.PostSort
 import com.stonefive.chalkak.domain.model.UserSessionState
+import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
+import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineStart
@@ -34,12 +33,23 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
+@HiltViewModel
 class TodayViewModel(
     private val repository: PostRepository,
     private val sessionState: StateFlow<UserSessionState>,
     private val dateProvider: () -> LocalDate,
     private val launchContext: CoroutineContext = EmptyCoroutineContext,
 ) : ViewModel() {
+    @Inject
+    constructor(
+        repository: PostRepository,
+        authRepository: AuthRepository,
+    ) : this(
+        repository = repository,
+        sessionState = authRepository.sessionState,
+        dateProvider = { LocalDate.now(KST) },
+    )
+
     private val _uiState = MutableStateFlow(TodayUiState())
     val uiState: StateFlow<TodayUiState> = _uiState.asStateFlow()
 
@@ -418,17 +428,6 @@ class TodayViewModel(
 
     companion object {
         private val KST: ZoneId = ZoneId.of("Asia/Seoul")
-
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                TodayViewModel(
-                    repository = application.appContainer.postRepository,
-                    sessionState = application.appContainer.authRepository.sessionState,
-                    dateProvider = { LocalDate.now(KST) },
-                )
-            }
-        }
     }
 
     private enum class FirstPageMode {

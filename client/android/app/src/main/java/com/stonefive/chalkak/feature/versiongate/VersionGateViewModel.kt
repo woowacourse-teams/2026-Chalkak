@@ -1,15 +1,13 @@
 package com.stonefive.chalkak.feature.versiongate
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.appupdate.AppUpdateCheckResult
 import com.stonefive.chalkak.core.appupdate.AppUpdateGateway
 import com.stonefive.chalkak.core.network.ConnectivityObserver
 import com.stonefive.chalkak.core.network.ConnectivityStatus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +17,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class VersionGateViewModel(
+@HiltViewModel
+class VersionGateViewModel @Inject constructor(
     private val appUpdateGateway: AppUpdateGateway,
     connectivityObserver: ConnectivityObserver,
 ) : ViewModel() {
@@ -121,18 +120,6 @@ class VersionGateViewModel(
                 status = status,
                 hasPassedVersionGate = currentState.hasPassedVersionGate || status == VersionGateStatus.Accessible,
             )
-        }
-    }
-
-    companion object {
-        val Factory = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                VersionGateViewModel(
-                    appUpdateGateway = application.appContainer.appUpdateGateway,
-                    connectivityObserver = application.appContainer.connectivityObserver,
-                )
-            }
         }
     }
 }

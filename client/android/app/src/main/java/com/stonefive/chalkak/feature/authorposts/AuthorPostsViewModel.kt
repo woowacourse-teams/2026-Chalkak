@@ -1,17 +1,17 @@
 package com.stonefive.chalkak.feature.authorposts
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.stonefive.chalkak.ChalkakApplication
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AuthorPost
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeResult
 import com.stonefive.chalkak.domain.model.PostLikeUpdate
 import com.stonefive.chalkak.domain.repository.PostRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -21,10 +21,16 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class AuthorPostsViewModel(
+@HiltViewModel(assistedFactory = AuthorPostsViewModel.Factory::class)
+class AuthorPostsViewModel @AssistedInject constructor(
     private val repository: PostRepository,
-    private val authorId: String,
+    @Assisted private val authorId: String,
 ) : ViewModel() {
+    @AssistedFactory
+    interface Factory {
+        fun create(authorId: String): AuthorPostsViewModel
+    }
+
     private val _uiState = MutableStateFlow(AuthorPostsUiState())
     val uiState = _uiState.asStateFlow()
     private val deletedPostIds = mutableSetOf<String>()
@@ -230,15 +236,6 @@ class AuthorPostsViewModel(
                 _uiState.value.posts.size == previousPostCount
             ) {
                 onEndThresholdChanged(isNearEnd)
-            }
-        }
-    }
-
-    companion object {
-        fun factory(authorId: String) = viewModelFactory {
-            initializer {
-                val application = this[APPLICATION_KEY] as ChalkakApplication
-                AuthorPostsViewModel(application.appContainer.postRepository, authorId)
             }
         }
     }

@@ -5,8 +5,11 @@ import com.stonefive.chalkak.data.remote.ApiResult
 import com.stonefive.chalkak.data.remote.post.model.PostCreateRequest
 import com.stonefive.chalkak.data.remote.post.model.PostCreateResponse
 import com.stonefive.chalkak.data.remote.post.model.PostImageUploadResponse
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class PostCreationRemoteDataSourceImpl(
+@Singleton
+class PostCreationRemoteDataSourceImpl @Inject constructor(
     private val postApi: PostApi,
     private val requestExecutor: ApiRequestExecutor,
 ) : PostCreationRemoteDataSource {
