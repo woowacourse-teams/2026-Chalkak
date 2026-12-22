@@ -217,7 +217,7 @@ class RecordViewModel(
                 val loaded = months
                     .map { month ->
                         async {
-                            val result = runCatching { repository.getPostCalendar(month) }.getOrNull()
+                            val result = runCatchingUnlessCancelled { repository.getPostCalendar(month) }
                             (result as? HomeResult.Success)?.let { success ->
                                 month to success.value.posts
                                     .filterNot { it.postId in deletedPostIds }
@@ -316,8 +316,8 @@ class RecordViewModel(
         loadSignature()
         val generation = ++latestLoadGeneration
         viewModelScope.launch {
-            val monthsResult = runCatching { repository.getPostCalendarMonths() }
-                .getOrElse { HomeResult.Failure(HomeFailure.Network) }
+            val monthsResult = runCatchingUnlessCancelled { repository.getPostCalendarMonths() }
+                ?: HomeResult.Failure(HomeFailure.Network)
             if (generation != latestLoadGeneration) return@launch
 
             when (monthsResult) {
@@ -455,6 +455,7 @@ class RecordViewModel(
         val selectedDateBeforeLoad = _uiState.value.selectedDate
         viewModelScope.launch {
             runCatching { repository.getPostCalendar(month) }
+                .onFailure { if (it is CancellationException) throw it }
                 .onSuccess { result ->
                     val content = if (result is HomeResult.Success) {
                         val calendar = result.value.copy(
@@ -549,8 +550,8 @@ class RecordViewModel(
         }
 
         viewModelScope.launch {
-            val result = runCatching { repository.getPostCalendarMonths() }
-                .getOrElse { HomeResult.Failure(HomeFailure.Network) }
+            val result = runCatchingUnlessCancelled { repository.getPostCalendarMonths() }
+                ?: HomeResult.Failure(HomeFailure.Network)
             if (generation != latestLoadGeneration) return@launch
 
             when (result) {

@@ -1,6 +1,7 @@
 package com.stonefive.chalkak.feature.record
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.stonefive.chalkak.MainDispatcherRule
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AuthorPostsPage
@@ -26,6 +27,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -81,6 +83,34 @@ class RecordViewModelTest {
             assertEquals(RecordTestMonth.atDay(2), original.uiState.value.selectedDate)
             assertEquals(RecordTestMonth.atDay(2).toString(), handle.get<String>("record_selected_date"))
         }
+    }
+
+    @Test
+    fun `월별 기록 조회가 취소되면 오류 메시지를 만들지 않는다`() = runTest {
+        advanceUntilIdle()
+        repository.pendingCalendarResult = CompletableDeferred()
+        viewModel.revalidate()
+        advanceUntilIdle()
+
+        viewModel.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+        assertEquals(null, viewModel.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `기록 연월 목록 조회가 취소되면 오류 메시지를 만들지 않는다`() = runTest {
+        advanceUntilIdle()
+        repository.pendingMonthsResult = CompletableDeferred()
+        viewModel.revalidate()
+        advanceUntilIdle()
+
+        viewModel.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+        assertEquals(null, viewModel.uiState.value.errorMessage)
     }
 
     @Test
