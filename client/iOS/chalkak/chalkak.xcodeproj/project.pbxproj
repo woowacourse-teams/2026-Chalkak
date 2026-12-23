@@ -15,6 +15,8 @@
 		64DDEAB53028544800ECB6E1 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEAB63028544800ECB6E1 /* FirebaseMessaging */; };
 		64DDEAB73028544800ECB6E1 /* Mantis in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEAB93028544800ECB6E1 /* Mantis */; };
 		64DDEABA3028544800ECB6E1 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEABB3028544800ECB6E1 /* FirebaseRemoteConfig */; };
+		64DDEABC3028544800ECB6E1 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */; };
+		64DDEACF3028544800ECB6E1 /* chalkakShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 64DDEAC13028544800ECB6E1 /* chalkakShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,13 +34,46 @@
 			remoteGlobalIDString = 64DDEA6C3028544700ECB6E1;
 			remoteInfo = chalkak;
 		};
+		64DDEACC3028544800ECB6E1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 64DDEA653028544700ECB6E1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 64DDEAC53028544800ECB6E1;
+			remoteInfo = chalkakShareExtension;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		64DDEACE3028544800ECB6E1 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				64DDEACF3028544800ECB6E1 /* chalkakShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		64DDEA6D3028544700ECB6E1 /* chalkak.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = chalkak.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		64DDEA7A3028544800ECB6E1 /* chalkakTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = chalkakTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		64DDEA843028544800ECB6E1 /* chalkakUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = chalkakUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		64DDEAC13028544800ECB6E1 /* chalkakShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = chalkakShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		64DDEAC43028544800ECB6E1 /* Exceptions for "chalkakShareExtension" folder in "chalkakShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				chalkakShareExtension.entitlements,
+				Info.plist,
+			);
+			target = 64DDEAC53028544800ECB6E1 /* chalkakShareExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		64DDEA6F3028544700ECB6E1 /* chalkak */ = {
@@ -56,6 +91,19 @@
 			path = chalkakUITests;
 			sourceTree = "<group>";
 		};
+		64DDEAC23028544800ECB6E1 /* chalkakShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				64DDEAC43028544800ECB6E1 /* Exceptions for "chalkakShareExtension" folder in "chalkakShareExtension" target */,
+			);
+			path = chalkakShareExtension;
+			sourceTree = "<group>";
+		};
+		64DDEAC33028544800ECB6E1 /* chalkakShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = chalkakShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +114,7 @@
 				64DDEAB23028544800ECB6E1 /* FirebaseAnalytics in Frameworks */,
 				64DDEAB53028544800ECB6E1 /* FirebaseMessaging in Frameworks */,
 				64DDEABA3028544800ECB6E1 /* FirebaseRemoteConfig in Frameworks */,
+				64DDEABC3028544800ECB6E1 /* FirebaseCrashlytics in Frameworks */,
 				64DDEA9A3028544800ECB6E1 /* GoogleSignIn in Frameworks */,
 				64DDEA9B3028544800ECB6E1 /* KakaoSDKAuth in Frameworks */,
 				64DDEA9C3028544800ECB6E1 /* KakaoSDKUser in Frameworks */,
@@ -88,6 +137,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		64DDEAC73028544800ECB6E1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -97,6 +153,8 @@
 				64DDEA6F3028544700ECB6E1 /* chalkak */,
 				64DDEA7D3028544800ECB6E1 /* chalkakTests */,
 				64DDEA873028544800ECB6E1 /* chalkakUITests */,
+				64DDEAC23028544800ECB6E1 /* chalkakShareExtension */,
+				64DDEAC33028544800ECB6E1 /* chalkakShared */,
 				64DDEA6E3028544700ECB6E1 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -107,6 +165,7 @@
 				64DDEA6D3028544700ECB6E1 /* chalkak.app */,
 				64DDEA7A3028544800ECB6E1 /* chalkakTests.xctest */,
 				64DDEA843028544800ECB6E1 /* chalkakUITests.xctest */,
+				64DDEAC13028544800ECB6E1 /* chalkakShareExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -121,19 +180,24 @@
 				64DDEA693028544700ECB6E1 /* Sources */,
 				64DDEA6A3028544700ECB6E1 /* Frameworks */,
 				64DDEA6B3028544700ECB6E1 /* Resources */,
+				64DDEACE3028544800ECB6E1 /* Embed Foundation Extensions */,
+				64DDEABE3028544800ECB6E1 /* Upload Crashlytics dSYM */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				64DDEACD3028544800ECB6E1 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				64DDEA6F3028544700ECB6E1 /* chalkak */,
+				64DDEAC33028544800ECB6E1 /* chalkakShared */,
 			);
 			name = chalkak;
 			packageProductDependencies = (
 				64DDEAB43028544800ECB6E1 /* FirebaseAnalytics */,
 				64DDEAB63028544800ECB6E1 /* FirebaseMessaging */,
 				64DDEABB3028544800ECB6E1 /* FirebaseRemoteConfig */,
+				64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */,
 				64DDEAA03028544800ECB6E1 /* GoogleSignIn */,
 				64DDEAA13028544800ECB6E1 /* KakaoSDKAuth */,
 				64DDEAA23028544800ECB6E1 /* KakaoSDKUser */,
@@ -190,6 +254,29 @@
 			productReference = 64DDEA843028544800ECB6E1 /* chalkakUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		64DDEAC53028544800ECB6E1 /* chalkakShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 64DDEAC93028544800ECB6E1 /* Build configuration list for PBXNativeTarget "chalkakShareExtension" */;
+			buildPhases = (
+				64DDEAC63028544800ECB6E1 /* Sources */,
+				64DDEAC73028544800ECB6E1 /* Frameworks */,
+				64DDEAC83028544800ECB6E1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				64DDEAC23028544800ECB6E1 /* chalkakShareExtension */,
+				64DDEAC33028544800ECB6E1 /* chalkakShared */,
+			);
+			name = chalkakShareExtension;
+			packageProductDependencies = (
+			);
+			productName = chalkakShareExtension;
+			productReference = 64DDEAC13028544800ECB6E1 /* chalkakShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -210,6 +297,9 @@
 					64DDEA833028544800ECB6E1 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = 64DDEA6C3028544700ECB6E1;
+					};
+					64DDEAC53028544800ECB6E1 = {
+						CreatedOnToolsVersion = 26.6;
 					};
 				};
 			};
@@ -238,6 +328,7 @@
 				64DDEA6C3028544700ECB6E1 /* chalkak */,
 				64DDEA793028544800ECB6E1 /* chalkakTests */,
 				64DDEA833028544800ECB6E1 /* chalkakUITests */,
+				64DDEAC53028544800ECB6E1 /* chalkakShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -264,7 +355,41 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		64DDEAC83028544800ECB6E1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		64DDEABE3028544800ECB6E1 /* Upload Crashlytics dSYM */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics dSYM";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"${CONFIGURATION}\" = \"Release\" ] || exit 0\n\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		64DDEA693028544700ECB6E1 /* Sources */ = {
@@ -288,6 +413,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		64DDEAC63028544800ECB6E1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -300,6 +432,11 @@
 			isa = PBXTargetDependency;
 			target = 64DDEA6C3028544700ECB6E1 /* chalkak */;
 			targetProxy = 64DDEA853028544800ECB6E1 /* PBXContainerItemProxy */;
+		};
+		64DDEACD3028544800ECB6E1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 64DDEAC53028544800ECB6E1 /* chalkakShareExtension */;
+			targetProxy = 64DDEACC3028544800ECB6E1 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -429,7 +566,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = chalkak.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = 5XL9G5DWBD;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -437,6 +574,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
+				CRASHLYTICS_COLLECTION_ENABLED = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "찰캌 (Debug)";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -452,7 +590,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 1.2.2;
+				MARKETING_VERSION = 1.2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.stonefive.chalkak;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -479,7 +617,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = chalkak.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = 5XL9G5DWBD;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -487,6 +625,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
+				CRASHLYTICS_COLLECTION_ENABLED = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "찰캌";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -502,7 +641,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 1.2.2;
+				MARKETING_VERSION = 1.2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.stonefive.chalkak;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -622,6 +761,72 @@
 			};
 			name = Release;
 		};
+		64DDEACA3028544800ECB6E1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = chalkakShareExtension/chalkakShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 17;
+				DEVELOPMENT_TEAM = 5XL9G5DWBD;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = chalkakShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "찰캌 (Debug)";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.stonefive.chalkak.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		64DDEACB3028544800ECB6E1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = chalkakShareExtension/chalkakShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 17;
+				DEVELOPMENT_TEAM = 5XL9G5DWBD;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = chalkakShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "찰캌";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.stonefive.chalkak.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -657,6 +862,15 @@
 			buildConfigurations = (
 				64DDEA953028544800ECB6E1 /* Debug */,
 				64DDEA963028544800ECB6E1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		64DDEAC93028544800ECB6E1 /* Build configuration list for PBXNativeTarget "chalkakShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				64DDEACA3028544800ECB6E1 /* Debug */,
+				64DDEACB3028544800ECB6E1 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -746,6 +960,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 64DDEAB33028544800ECB6E1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseRemoteConfig;
+		};
+		64DDEABD3028544800ECB6E1 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 64DDEAB33028544800ECB6E1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

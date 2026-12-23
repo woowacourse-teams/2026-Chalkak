@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,14 +51,14 @@ import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
  *   움직임은 기본 스프링 대신 정해진 시간([INSTAGRAM_CONSENT_REVEAL_MILLIS])의 감속 곡선이다. 스프링은 처음 몇 프레임에 크게 움직여,
  *   시트 높이가 같이 바뀌면 프레임이 하나만 밀려도 시트가 뚝 끊겨 보였다(#939 리뷰).
  *
- * 입력은 [state]로 받기만 하고, 바뀐 값은 [onAgreedChange]·[onInstagramIdChange]로 올린다.
+ * 스위치·오류는 [state]로 받기만 하고, 스위치 변경은 [onAgreedChange]로 올린다. ID 칸의 글은 [instagramIdState]이며 칸이 직접 고친다.
  * ID 칸 포커스는 [onInstagramIdFocusChange]로 알려, 맨 아래 칸일 때 부모가 스크롤을 따라 내릴 수 있게 한다.
  */
 @Composable
 fun InstagramConsentSection(
     state: InstagramConsentInputState,
+    instagramIdState: TextFieldState,
     onAgreedChange: (Boolean) -> Unit,
-    onInstagramIdChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onInstagramIdFocusChange: (Boolean) -> Unit = {},
@@ -77,7 +79,7 @@ fun InstagramConsentSection(
         ) {
             InstagramConsentIdInput(
                 state = state,
-                onInstagramIdChange = onInstagramIdChange,
+                instagramIdState = instagramIdState,
                 enabled = enabled,
                 onInstagramIdFocusChange = onInstagramIdFocusChange,
             )
@@ -89,15 +91,14 @@ fun InstagramConsentSection(
 @Composable
 private fun InstagramConsentIdInput(
     state: InstagramConsentInputState,
-    onInstagramIdChange: (String) -> Unit,
+    instagramIdState: TextFieldState,
     enabled: Boolean,
     onInstagramIdFocusChange: (Boolean) -> Unit,
 ) {
     Column {
         Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
         ChalkakTextField(
-            value = state.instagramId,
-            onValueChange = onInstagramIdChange,
+            state = instagramIdState,
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { onInstagramIdFocusChange(it.isFocused) }
@@ -165,8 +166,8 @@ private fun InstagramConsentSectionOffPreview() {
     ChalkakTheme {
         InstagramConsentSection(
             state = InstagramConsentInputState(),
+            instagramIdState = rememberTextFieldState(),
             onAgreedChange = {},
-            onInstagramIdChange = {},
             modifier = Modifier
                 .background(ChalkakTheme.colors.background)
                 .padding(ChalkakTheme.spacing.xl),
@@ -179,9 +180,9 @@ private fun InstagramConsentSectionOffPreview() {
 private fun InstagramConsentSectionOnPreview() {
     ChalkakTheme {
         InstagramConsentSection(
-            state = InstagramConsentInputState(agreed = true, instagramId = "chalkak.daily"),
+            state = InstagramConsentInputState(agreed = true),
+            instagramIdState = rememberTextFieldState("chalkak.daily"),
             onAgreedChange = {},
-            onInstagramIdChange = {},
             modifier = Modifier
                 .background(ChalkakTheme.colors.background)
                 .padding(ChalkakTheme.spacing.xl),
@@ -196,11 +197,10 @@ private fun InstagramConsentSectionErrorPreview() {
         InstagramConsentSection(
             state = InstagramConsentInputState(
                 agreed = true,
-                instagramId = "chalkak-daily",
                 instagramIdError = "영문, 숫자, 마침표(.), 밑줄(_)만 쓸 수 있어요",
             ),
+            instagramIdState = rememberTextFieldState("chalkak-daily"),
             onAgreedChange = {},
-            onInstagramIdChange = {},
             modifier = Modifier
                 .background(ChalkakTheme.colors.background)
                 .padding(ChalkakTheme.spacing.xl),

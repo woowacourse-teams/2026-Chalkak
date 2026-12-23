@@ -3,21 +3,26 @@ package com.stonefive.chalkak.debuglaunch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import com.stonefive.chalkak.BuildConfig
 import com.stonefive.chalkak.R
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
+import com.stonefive.chalkak.feature.feed.FeedPostEditFields
 import com.stonefive.chalkak.feature.feed.FeedPostEditState
 import com.stonefive.chalkak.feature.feed.component.FeedPostEditSheet
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import com.stonefive.chalkak.feature.upload.PhotoUploadScreen
 import com.stonefive.chalkak.feature.upload.PhotoUploadUiAction
 import com.stonefive.chalkak.feature.upload.PhotoUploadUiState
+import kotlinx.coroutines.flow.drop
 
 /**
  * 인스타그램 게시 동의(#953) 화면
@@ -27,43 +32,46 @@ import com.stonefive.chalkak.feature.upload.PhotoUploadUiState
  */
 internal val instagramConsentDebugScreens: Map<String, @Composable () -> Unit> = mapOf(
     "upload" to { DebugUpload() },
-    "upload-error" to { DebugUpload(rejectedIdConsent()) },
+    "upload-error" to { DebugUpload(rejectedIdConsent(), instagramId = REJECTED_ID) },
     "edit" to { DebugEditSheet() },
-    "edit-error" to { DebugEditSheet(rejectedIdConsent()) },
+    "edit-error" to { DebugEditSheet(rejectedIdConsent(), instagramId = REJECTED_ID) },
 )
 
 /** ViewModel이 서버 거절을 받았을 때와 같은 함수로 만든다. */
 private fun rejectedIdConsent(): InstagramConsentInputState =
-    InstagramConsentInputState(agreed = true, instagramId = "chalkak-daily").withInvalidInstagramId()
+    InstagramConsentInputState(agreed = true).withInvalidInstagramId()
+
+private const val REJECTED_ID = "chalkak-daily"
 
 @Composable
-private fun DebugUpload(consent: InstagramConsentInputState = InstagramConsentInputState()) {
+private fun DebugUpload(
+    consent: InstagramConsentInputState = InstagramConsentInputState(),
+    instagramId: String = "",
+) {
     var state by remember {
         mutableStateOf(
             PhotoUploadUiState(
                 selectedImage = "android.resource://${BuildConfig.APPLICATION_ID}/${R.drawable.preview_photo}",
                 topicTitle = "하늘",
-                caption = "노을 진 하늘",
-                description = "퇴근길에 만난 노을을 담았어요.",
                 instagramConsent = consent,
             ),
         )
     }
+    val instagramIdState = rememberTextFieldState(instagramId)
+    // ViewModel처럼 ID를 고치면 서버 오류를 지운다.
+    LaunchedEffect(instagramIdState) {
+        snapshotFlow { instagramIdState.text.toString() }.drop(1).collect {
+            state = state.copy(instagramConsent = state.instagramConsent.withInstagramIdEdited())
+        }
+    }
     PhotoUploadScreen(
         uiState = state,
+        captionState = rememberTextFieldState("노을 진 하늘"),
+        descriptionState = rememberTextFieldState("퇴근길에 만난 노을을 담았어요."),
+        instagramIdState = instagramIdState,
         onAction = { action ->
-            state = when (action) {
-                is PhotoUploadUiAction.CaptionChanged -> state.copy(caption = action.caption)
-
-                is PhotoUploadUiAction.DescriptionChanged -> state.copy(description = action.description)
-
-                is PhotoUploadUiAction.InstagramUploadAgreedChanged ->
-                    state.copy(instagramConsent = state.instagramConsent.withAgreed(action.agreed))
-
-                is PhotoUploadUiAction.InstagramIdChanged ->
-                    state.copy(instagramConsent = state.instagramConsent.withInstagramId(action.instagramId))
-
-                else -> state
+            if (action is PhotoUploadUiAction.InstagramUploadAgreedChanged) {
+                state = state.copy(instagramConsent = state.instagramConsent.withAgreed(action.agreed))
             }
         },
     )
@@ -71,22 +79,34 @@ private fun DebugUpload(consent: InstagramConsentInputState = InstagramConsentIn
 
 @Composable
 private fun DebugEditSheet(
-    consent: InstagramConsentInputState = InstagramConsentInputState(agreed = true, instagramId = "chalkak.daily"),
+    consent: InstagramConsentInputState = InstagramConsentInputState(agreed = true),
+    instagramId: String = "chalkak.daily",
 ) {
     var edit by remember {
         mutableStateOf(
             FeedPostEditState(
-                title = "늦은 오후의 골목",
-                description = "퇴근길에 빛이 벽을 타고 내려오는 걸 보고 멈춰 섰어요.",
                 instagramConsent = consent,
+                initialInstagramConsent = consent.toConsent(instagramId),
             ),
         )
+    }
+    val fields = FeedPostEditFields(
+        title = rememberTextFieldState("늦은 오후의 골목"),
+        description = rememberTextFieldState("퇴근길에 빛이 벽을 타고 내려오는 걸 보고 멈춰 섰어요."),
+        instagramId = rememberTextFieldState(instagramId),
+    )
+    // ViewModel처럼 ID를 고치면 서버 오류를 지운다.
+    LaunchedEffect(fields.instagramId) {
+        snapshotFlow {
+            fields.instagramId.text
+                .toString()
+        }.drop(1)
+            .collect { edit = edit.copy(instagramConsent = edit.instagramConsent.withInstagramIdEdited()) }
     }
     Box(Modifier.fillMaxSize().background(ChalkakTheme.colors.background)) {
         FeedPostEditSheet(
             edit = edit,
-            onTitleChange = { edit = edit.copy(title = it) },
-            onDescriptionChange = { edit = edit.copy(description = it) },
+            fields = fields,
             onSave = {},
             onDismiss = {},
             onInstagramUploadAgreedChange = {
@@ -94,7 +114,6 @@ private fun DebugEditSheet(
                     instagramConsent = edit.instagramConsent.withAgreed(it),
                 )
             },
-            onInstagramIdChange = { edit = edit.copy(instagramConsent = edit.instagramConsent.withInstagramId(it)) },
         )
     }
 }

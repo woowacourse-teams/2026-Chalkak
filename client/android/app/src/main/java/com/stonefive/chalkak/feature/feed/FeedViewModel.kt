@@ -1,7 +1,9 @@
 package com.stonefive.chalkak.feature.feed
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeQuery
@@ -88,6 +90,19 @@ class FeedViewModel(
     )
     val uiState: StateFlow<FeedUiState> = _uiState.asStateFlow()
 
+    private val postEditTitle = TextInput()
+    private val postEditDescription = TextInput()
+    private val postEditInstagramId = TextInput()
+
+    /** 수정 시트 제목 칸의 글. 수정을 열 때 지금 제목으로 채운다. */
+    val postEditTitleState: TextFieldState = postEditTitle.state
+
+    /** 수정 시트 이야기 칸의 글. */
+    val postEditDescriptionState: TextFieldState = postEditDescription.state
+
+    /** 수정 시트 인스타그램 ID 칸의 글. */
+    val postEditInstagramIdState: TextFieldState = postEditInstagramId.state
+
     private var hintAttempted = false
     private var signatureClicked = false
 
@@ -162,6 +177,15 @@ class FeedViewModel(
     )
 
     init {
+        // 수정 시트에서 ID를 고치면 서버가 거절한 오류를 지운다.
+        viewModelScope.launch {
+            postEditInstagramId.collectUserEdits {
+                _uiState.update { state ->
+                    val edit = state.postEdit ?: return@update state
+                    state.copy(postEdit = edit.copy(instagramConsent = edit.instagramConsent.withInstagramIdEdited()))
+                }
+            }
+        }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             repository.likeUpdates.collect { update ->
                 if (update.postId != (
@@ -365,26 +389,17 @@ class FeedViewModel(
             return
         }
 
+        postEditTitle.setText(post.title.orEmpty())
+        postEditDescription.setText(post.description.orEmpty())
+        postEditInstagramId.setText(consent.instagramId.orEmpty())
+        val consentInput = consent.toInputState()
         _uiState.update {
             it.copy(
                 postEdit = FeedPostEditState(
-                    title = post.title.orEmpty(),
-                    description = post.description.orEmpty(),
-                    instagramConsent = consent.toInputState(),
+                    instagramConsent = consentInput,
+                    initialInstagramConsent = consentInput.toConsent(postEditInstagramId.text),
                 ),
             )
-        }
-    }
-
-    fun updatePostEditTitle(title: String) {
-        _uiState.update { state ->
-            state.copy(postEdit = state.postEdit?.copy(title = title))
-        }
-    }
-
-    fun updatePostEditDescription(description: String) {
-        _uiState.update { state ->
-            state.copy(postEdit = state.postEdit?.copy(description = description))
         }
     }
 
@@ -392,13 +407,6 @@ class FeedViewModel(
         _uiState.update { state ->
             val edit = state.postEdit ?: return@update state
             state.copy(postEdit = edit.copy(instagramConsent = edit.instagramConsent.withAgreed(agreed)))
-        }
-    }
-
-    fun updatePostEditInstagramId(instagramId: String) {
-        _uiState.update { state ->
-            val edit = state.postEdit ?: return@update state
-            state.copy(postEdit = edit.copy(instagramConsent = edit.instagramConsent.withInstagramId(instagramId)))
         }
     }
 
@@ -423,13 +431,15 @@ class FeedViewModel(
             return
         }
 
-        val instagramConsent = edit.instagramConsent.toConsent()
+        val title = postEditTitle.text
+        val description = postEditDescription.text
+        val instagramConsent = edit.instagramConsent.toConsent(postEditInstagramId.text)
         val consentChanged = instagramConsent != edit.initialInstagramConsent
         val requestUserId = currentUserId()
         _uiState.update { it.copy(isSavingPostEdit = true) }
         viewModelScope.launch {
             val result = try {
-                repository.updatePost(post.id, edit.title, edit.description, instagramConsent)
+                repository.updatePost(post.id, title, description, instagramConsent)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {

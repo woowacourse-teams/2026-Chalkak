@@ -1,6 +1,8 @@
 package com.stonefive.chalkak.data.remote.notification
 
 import com.google.firebase.messaging.FirebaseMessaging
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.CrashReporter
 import com.stonefive.chalkak.data.local.auth.LocalSession
 import com.stonefive.chalkak.data.local.auth.SessionStore
 import javax.inject.Inject
@@ -31,13 +33,15 @@ class PushDeviceSynchronizer @Inject constructor(
     private val sessionStore: SessionStore,
     private val registrationCoordinator: PushDeviceRegistrationCoordinator,
     private val tokenSource: PushTokenSource,
+    private val crashReporter: CrashReporter,
 ) {
     suspend fun sync(expectedUserId: String) {
         val token = try {
             tokenSource.fetch()
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            crashReporter.recordNonFatal(error, CrashFlow.PushRegistration)
             null
         }?.takeIf(String::isNotBlank)
         if (token == null) {

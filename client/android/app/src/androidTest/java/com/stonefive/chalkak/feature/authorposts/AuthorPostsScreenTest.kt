@@ -1,5 +1,6 @@
 package com.stonefive.chalkak.feature.authorposts
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
 import com.stonefive.chalkak.domain.model.AuthorPost
 import com.stonefive.chalkak.domain.model.Post
 import com.stonefive.chalkak.domain.model.Topic
+import com.stonefive.chalkak.feature.feed.FeedPostEditFields
 import com.stonefive.chalkak.feature.feed.FeedScreen
 import com.stonefive.chalkak.feature.feed.FeedUiState
 import java.time.LocalDate
@@ -106,6 +108,7 @@ class AuthorPostsScreenTest {
                 } else {
                     FeedScreen(
                         uiState = FeedUiState(isLoading = true),
+                        postEditFields = emptyPostEditFields(),
                         onNavigateBack = {},
                         onDeleteClick = {},
                         onLikeClick = {},
@@ -281,4 +284,10 @@ private fun photo(id: String) = AuthorPost(
     originalImageUrl = "https://example.com/$id.webp",
     thumbnailImageUrl = null,
     topic = Topic("topic", "오늘의 주제", LocalDate.of(2026, 10, 26)),
+)
+
+private fun emptyPostEditFields() = FeedPostEditFields(
+    title = TextFieldState(),
+    description = TextFieldState(),
+    instagramId = TextFieldState(),
 )

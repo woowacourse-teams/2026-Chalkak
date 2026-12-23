@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextField
 import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextLengthMetric
 import com.stonefive.chalkak.core.designsystem.theme.ChalkakTheme
+import com.stonefive.chalkak.domain.model.InstagramConsent
+import com.stonefive.chalkak.feature.feed.FeedPostEditFields
 import com.stonefive.chalkak.feature.feed.FeedPostEditState
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
 import com.stonefive.chalkak.feature.instagramconsent.component.InstagramConsentSection
@@ -42,8 +45,8 @@ import com.stonefive.chalkak.feature.instagramconsent.component.InstagramConsent
  *
  * 맨 위 줄 왼쪽에 '게시물 수정', 오른쪽에 '저장'을 두고, 그 아래 '제목'(한 줄)과 '이야기'(3–8줄) 칸으로 제목과 설명을 함께 고친다.
  * 이야기 칸 아래에는 전시하기 화면과 같은 '공식 인스타그램 소개 허용' 스위치와 ID 칸([InstagramConsentSection])이 현재 값으로 채워진다.
- * 입력값은 [edit]으로 받기만 하고, 바뀐 값은 [onTitleChange]·[onDescriptionChange]·[onInstagramUploadAgreedChange]·
- * [onInstagramIdChange]로 ViewModel에 올린다.
+ * 칸의 글은 [fields]이며 칸이 키보드 입력을 바로 반영한다. 스위치·ID 오류는 [edit]으로 받기만 하고,
+ * 스위치 변경은 [onInstagramUploadAgreedChange]로 ViewModel에 올린다.
  * 아래로 내리기·바깥 누르기·뒤로 가기는 저장하지 않고 [onDismiss]를 부른다.
  * 저장 중([isSaving])에는 입력과 닫기를 모두 막는다. 응답이 오기 전에 닫으면 결과를 볼 곳이 없기 때문이다.
  * 키보드가 올라오면 ModalBottomSheet가 시트를 키보드 위로 올려 준다(시트 안에서 따로 비키지 않는다).
@@ -54,14 +57,12 @@ import com.stonefive.chalkak.feature.instagramconsent.component.InstagramConsent
 @Composable
 fun FeedPostEditSheet(
     edit: FeedPostEditState,
-    onTitleChange: (String) -> Unit,
-    onDescriptionChange: (String) -> Unit,
+    fields: FeedPostEditFields,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isSaving: Boolean = false,
     onInstagramUploadAgreedChange: (Boolean) -> Unit = {},
-    onInstagramIdChange: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -82,10 +83,8 @@ fun FeedPostEditSheet(
     ) {
         FeedPostEditContent(
             edit = edit,
-            onTitleChange = onTitleChange,
-            onDescriptionChange = onDescriptionChange,
+            fields = fields,
             onInstagramUploadAgreedChange = onInstagramUploadAgreedChange,
-            onInstagramIdChange = onInstagramIdChange,
             onSave = onSave,
             isSaving = isSaving,
             modifier = Modifier
@@ -103,10 +102,8 @@ fun FeedPostEditSheet(
 @Composable
 private fun FeedPostEditContent(
     edit: FeedPostEditState,
-    onTitleChange: (String) -> Unit,
-    onDescriptionChange: (String) -> Unit,
+    fields: FeedPostEditFields,
     onInstagramUploadAgreedChange: (Boolean) -> Unit,
-    onInstagramIdChange: (String) -> Unit,
     onSave: () -> Unit,
     isSaving: Boolean,
     modifier: Modifier = Modifier,
@@ -122,8 +119,7 @@ private fun FeedPostEditContent(
         FeedPostEditSectionLabel(text = "제목")
         Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
         ChalkakTextField(
-            value = edit.title,
-            onValueChange = onTitleChange,
+            state = fields.title,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(FEED_POST_EDIT_TITLE_TAG),
@@ -140,8 +136,7 @@ private fun FeedPostEditContent(
         FeedPostEditSectionLabel(text = "이야기")
         Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
         ChalkakTextField(
-            value = edit.description,
-            onValueChange = onDescriptionChange,
+            state = fields.description,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(FEED_POST_EDIT_DESCRIPTION_TAG),
@@ -157,8 +152,8 @@ private fun FeedPostEditContent(
 
         InstagramConsentSection(
             state = edit.instagramConsent,
+            instagramIdState = fields.instagramId,
             onAgreedChange = onInstagramUploadAgreedChange,
-            onInstagramIdChange = onInstagramIdChange,
             modifier = Modifier.fillMaxWidth(),
             enabled = !isSaving,
         )
@@ -222,14 +217,15 @@ private fun FeedPostEditContentPreview() {
     ChalkakTheme {
         FeedPostEditContent(
             edit = FeedPostEditState(
-                title = "늦은 오후의 골목",
-                description = "퇴근길에 빛이 벽을 타고 내려오는 걸 보고 멈춰 섰어요.",
-                instagramConsent = InstagramConsentInputState(agreed = true, instagramId = "chalkak.daily"),
+                instagramConsent = InstagramConsentInputState(agreed = true),
+                initialInstagramConsent = InstagramConsent(agreed = true, instagramId = "chalkak.daily"),
             ),
-            onTitleChange = {},
-            onDescriptionChange = {},
+            fields = FeedPostEditFields(
+                title = rememberTextFieldState("늦은 오후의 골목"),
+                description = rememberTextFieldState("퇴근길에 빛이 벽을 타고 내려오는 걸 보고 멈춰 섰어요."),
+                instagramId = rememberTextFieldState("chalkak.daily"),
+            ),
             onInstagramUploadAgreedChange = {},
-            onInstagramIdChange = {},
             onSave = {},
             isSaving = false,
             modifier = Modifier

@@ -3,6 +3,7 @@ import Foundation
 struct PhotoUploadAPIRepository: Sendable {
     let apiClient: PhotoUploadAPIClient
     var uploadedPhotoStore: UploadedPhotoStore?
+    var crashReporter: CrashReporting = FirebaseCrashReporter()
 
     func getCreationTopic(_ date: Date) async -> Result<PhotoUploadTopic, PhotoUploadFailure> {
         do {
@@ -146,6 +147,7 @@ struct PhotoUploadAPIRepository: Sendable {
 
     private func mapTopicError(_ error: Error) -> PhotoUploadFailure {
         guard let error = error as? PhotoUploadAPIError else {
+            CrashReportContext.recordUnexpected(error, flow: .photoUpload, reporter: crashReporter)
             return .networkUnavailable
         }
         if case let .http(statusCode, _) = error, statusCode == 401 {
@@ -163,6 +165,7 @@ struct PhotoUploadAPIRepository: Sendable {
 
     private func mapUploadError(_ error: Error) -> PhotoUploadFailure {
         guard let error = error as? PhotoUploadAPIError else {
+            CrashReportContext.recordUnexpected(error, flow: .photoUpload, reporter: crashReporter)
             return .imagePreparationFailed
         }
         if case let .http(statusCode, _) = error, statusCode == 401 {
@@ -180,6 +183,7 @@ struct PhotoUploadAPIRepository: Sendable {
 
     private func mapPostCreationError(_ error: Error) -> PhotoUploadFailure {
         guard let error = error as? PhotoUploadAPIError else {
+            CrashReportContext.recordUnexpected(error, flow: .photoUpload, reporter: crashReporter)
             return .postCreationRejected
         }
         switch error {
@@ -207,6 +211,7 @@ struct PhotoUploadAPIRepository: Sendable {
 
     private func mapImageUploadError(_ error: Error) -> PhotoUploadFailure {
         guard let error = error as? PhotoUploadAPIError else {
+            CrashReportContext.recordUnexpected(error, flow: .photoUpload, reporter: crashReporter)
             return .uploadRejected
         }
         switch error {

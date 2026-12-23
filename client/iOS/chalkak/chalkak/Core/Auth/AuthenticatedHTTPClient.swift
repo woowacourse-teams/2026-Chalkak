@@ -147,6 +147,9 @@ struct AuthenticatedHTTPClient: Sendable {
             throw error
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as URLError {
+            // 연결 실패는 원인을 그대로 넘겨 호출부·Crashlytics 필터가 네트워크 실패로 구분하게 한다(#1108 리뷰).
+            throw error
         } catch {
             throw AuthenticatedHTTPClientError.refreshFailed
         }

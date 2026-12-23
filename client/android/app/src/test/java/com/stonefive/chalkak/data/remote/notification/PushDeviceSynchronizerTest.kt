@@ -1,5 +1,7 @@
 package com.stonefive.chalkak.data.remote.notification
 
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.RecordingCrashReporter
 import com.stonefive.chalkak.data.local.auth.LocalSession
 import com.stonefive.chalkak.data.local.auth.SessionCredentials
 import com.stonefive.chalkak.data.local.auth.SessionStore
@@ -78,9 +80,45 @@ class PushDeviceSynchronizerTest {
         }
     }
 
+    @Test
+    fun `푸시 토큰 받기가 오류를 던지면 push_registration 흐름으로 보낸다`() = runTest {
+        // Given 세션 사용자 u1, 푸시 토큰 받기가 오류를 던짐
+        // When  푸시 기기 동기화를 한다
+        // Then  오류 1건이 push_registration으로 기록된다 (#1107 TC 4)
+        val crashReporter = RecordingCrashReporter()
+        val error = IllegalStateException("FCM 토큰 받기 실패")
+        val synchronizer = synchronizer(
+            SyncFakeSessionStore(credentials("u1")),
+            SyncFakeNotificationRepository(),
+            crashReporter,
+        ) { throw error }
+
+        synchronizer.sync("u1")
+
+        assertEquals(listOf(error to CrashFlow.PushRegistration), crashReporter.nonFatals)
+    }
+
+    @Test
+    fun `푸시 토큰이 비어 있으면 보내지 않는다`() = runTest {
+        // Given 세션 사용자 u1, 푸시 토큰 결과가 null
+        // When  푸시 기기 동기화를 한다
+        // Then  기록 0건
+        val crashReporter = RecordingCrashReporter()
+        val synchronizer = synchronizer(
+            SyncFakeSessionStore(credentials("u1")),
+            SyncFakeNotificationRepository(),
+            crashReporter,
+        ) { null }
+
+        synchronizer.sync("u1")
+
+        assertEquals(emptyList<Pair<Throwable, CrashFlow>>(), crashReporter.nonFatals)
+    }
+
     private fun synchronizer(
         store: SyncFakeSessionStore,
         notifications: SyncFakeNotificationRepository,
+        crashReporter: RecordingCrashReporter = RecordingCrashReporter(),
         fetchToken: suspend () -> String?,
     ): PushDeviceSynchronizer {
         val refresher = object : TokenRefresher {
@@ -97,6 +135,7 @@ class PushDeviceSynchronizerTest {
                 notificationRepository = notifications,
             ),
             tokenSource = PushTokenSource { fetchToken() },
+            crashReporter = crashReporter,
         )
     }
 

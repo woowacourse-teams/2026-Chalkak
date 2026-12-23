@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -49,18 +51,21 @@ fun FeedbackRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
 
-    LaunchedEffect(viewModel) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                FeedbackUiEvent.Submitted -> onSubmitted()
-                FeedbackUiEvent.ReauthenticationRequired -> onReauthenticationRequired()
-            }
+    // 접수 완료는 목록으로 돌아가며 이 화면이 백스택에서 빠지므로 상태를 비우지 않는다.
+    LaunchedEffect(uiState.isSubmitted) {
+        if (uiState.isSubmitted) onSubmitted()
+    }
+
+    LaunchedEffect(uiState.isReauthenticationRequired) {
+        if (uiState.isReauthenticationRequired) {
+            onReauthenticationRequired()
+            viewModel.reauthenticationHandled()
         }
     }
 
     FeedbackScreen(
         uiState = uiState,
-        onContentChange = viewModel::updateContent,
+        contentState = viewModel.contentState,
         onBackClick = onBack,
         onSubmitClick = viewModel::submit,
         modifier = modifier,
@@ -70,7 +75,7 @@ fun FeedbackRoute(
 @Composable
 fun FeedbackScreen(
     uiState: FeedbackUiState,
-    onContentChange: (String) -> Unit,
+    contentState: TextFieldState,
     onBackClick: () -> Unit,
     onSubmitClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,8 +144,7 @@ fun FeedbackScreen(
                 Spacer(modifier = Modifier.height(ChalkakTheme.spacing.sm))
 
                 ChalkakTextField(
-                    value = uiState.content,
-                    onValueChange = onContentChange,
+                    state = contentState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = InputMinHeight)
@@ -193,7 +197,7 @@ private fun FeedbackScreenEmptyPreview() {
     ChalkakTheme {
         FeedbackScreen(
             uiState = FeedbackUiState(),
-            onContentChange = {},
+            contentState = rememberTextFieldState(),
             onBackClick = {},
             onSubmitClick = {},
         )
@@ -205,8 +209,8 @@ private fun FeedbackScreenEmptyPreview() {
 private fun FeedbackScreenFilledPreview() {
     ChalkakTheme {
         FeedbackScreen(
-            uiState = FeedbackUiState(content = "사진 업로드 후 화면이 멈춰요."),
-            onContentChange = {},
+            uiState = FeedbackUiState(hasValidContent = true),
+            contentState = rememberTextFieldState("사진 업로드 후 화면이 멈춰요."),
             onBackClick = {},
             onSubmitClick = {},
         )

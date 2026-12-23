@@ -168,10 +168,28 @@ class SettingsScreenTest {
             onAccountDialogDismiss = { dismissed = true },
         )
 
-        composeRule.onNodeWithText("정말 회원탈퇴 하시겠습니까?").assertIsDisplayed()
+        composeRule.onNodeWithText("계정과 게시물이 삭제되며, 삭제한 내용은 복구할 수 없어요.").assertIsDisplayed()
         composeRule.onNodeWithText("취소").performClick()
 
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun accountDeletionFinalConfirmationDialogAsksOnceMore() {
+        var confirmed = false
+        setSettingsContent(
+            uiState = SettingsUiState(
+                isLoggedIn = true,
+                versionName = "1.0",
+                accountDialog = SettingsAccountDialog.WITHDRAW_FINAL,
+            ),
+            onAccountDialogConfirm = { confirmed = true },
+        )
+
+        composeRule.onNodeWithText("정말 회원탈퇴 하시겠습니까?").assertIsDisplayed()
+        composeRule.onNodeWithText("탈퇴하기").performClick()
+
+        assertTrue(confirmed)
     }
 
     private fun setSettingsContent(

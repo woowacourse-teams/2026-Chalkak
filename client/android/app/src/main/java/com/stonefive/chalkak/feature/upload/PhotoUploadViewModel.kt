@@ -1,9 +1,13 @@
 package com.stonefive.chalkak.feature.upload
 
 import android.content.Context
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.crash.CrashFlow
+import com.stonefive.chalkak.core.crash.CrashReporter
+import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.PostCreationFailure
 import com.stonefive.chalkak.domain.model.PostCreationResult
@@ -30,14 +34,12 @@ import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,16 +53,20 @@ class PhotoUploadViewModel(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val sessionState: Flow<UserSessionState> = emptyFlow(),
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
+    private val crashReporter: CrashReporter? = null,
+    private val initialImage: String? = null,
 ) : ViewModel() {
     @AssistedInject
     constructor(
         @ApplicationContext context: Context,
         @Assisted topicDate: LocalDate,
+        @Assisted initialImage: String?,
         postCreationRepository: PostCreationRepository,
         savedStateHandle: SavedStateHandle,
         authRepository: AuthRepository,
         instagramConsentPreferences: InstagramConsentPreferenceRepository,
         appConfigRepository: AppConfigRepository,
+        crashReporter: CrashReporter,
     ) : this(
         postCreationRepository = postCreationRepository,
         topicDate = topicDate,
@@ -69,11 +75,16 @@ class PhotoUploadViewModel(
         instagramConsentPreferences = instagramConsentPreferences,
         saveCaptureToGallery = { file -> saveCameraCaptureToGallery(context, file) },
         isPhotoEditEnabled = { appConfigRepository.config.value.isPhotoEditEnabled },
+        crashReporter = crashReporter,
+        initialImage = initialImage,
     )
 
     @AssistedFactory
     interface Factory {
-        fun create(topicDate: LocalDate): PhotoUploadViewModel
+        fun create(
+            topicDate: LocalDate,
+            initialImage: String?,
+        ): PhotoUploadViewModel
     }
 
     private var consentGeneration = 0L
@@ -85,72 +96,105 @@ class PhotoUploadViewModel(
     private var preparationJob: Job? = null
     private var submissionJob: Job? = null
     private var nextMessageId = 0L
+    private val caption = TextInput(savedStateHandle[KEY_CAPTION] ?: "")
+    private val description = TextInput(savedStateHandle[KEY_DESCRIPTION] ?: "")
+    private val instagramId = TextInput(savedStateHandle[KEY_INSTAGRAM_ID] ?: "")
+
+    /** 제목 칸의 글. 화면의 입력 칸이 직접 고친다(줄바꿈은 [PhotoUploadCaptionInputTransformation]이 지운다). */
+    val captionState: TextFieldState = caption.state
+
+    /** 이야기 칸의 글. */
+    val descriptionState: TextFieldState = description.state
+
+    /** 인스타그램 ID 칸의 글. */
+    val instagramIdState: TextFieldState = instagramId.state
+
     private val _uiState = MutableStateFlow(restoreUiState())
     val uiState: StateFlow<PhotoUploadUiState> = _uiState.asStateFlow()
 
-    private val _uiEvent = Channel<PhotoUploadUiEvent>(Channel.BUFFERED)
-    val uiEvent = _uiEvent.receiveAsFlow()
-
     init {
+        collectTextEdits()
         loadCreationTopic()
         _uiState.value.selectedImage
             ?.let { replaceSelectedImage(it, _uiState.value.selectedEdit) }
         reloadTopicAfterReauthentication()
         loadConsentPreference()
+        openInitialImageOnce()
+    }
+
+    // 공유받은 사진은 화면을 처음 열 때 한 번만 고른다. 상태를 복원한 뒤에는 편집 화면을 다시 띄우지 않는다.
+    private fun openInitialImageOnce() {
+        val image = initialImage ?: return
+        if (savedStateHandle.get<Boolean>(KEY_INITIAL_IMAGE_HANDLED) == true) return
+        savedStateHandle[KEY_INITIAL_IMAGE_HANDLED] = true
+        onImageSelected(image)
     }
 
     fun onAction(action: PhotoUploadUiAction) {
         if (_uiState.value.isSubmitting) return
 
         when (action) {
-            PhotoUploadUiAction.BackClicked -> {
-                if (_uiState.value.hasUnsavedDraft) {
-                    _uiState.update { it.copy(showsDiscardConfirmation = true) }
-                } else {
-                    sendUiEvent(PhotoUploadUiEvent.NavigateBack)
-                }
-            }
-
-            PhotoUploadUiAction.GalleryClicked -> sendUiEvent(PhotoUploadUiEvent.OpenGallery)
-
-            PhotoUploadUiAction.CameraClicked -> sendUiEvent(PhotoUploadUiEvent.OpenCamera)
-
-            is PhotoUploadUiAction.CaptionChanged -> {
-                // 제목은 한 줄이므로 붙여넣은 줄바꿈도 지운다.
-                val caption = action.caption.filterNot { it == '\n' || it == '\r' }
-                savedStateHandle[KEY_CAPTION] = caption
-                _uiState.update { it.copy(caption = caption) }
-            }
-
-            is PhotoUploadUiAction.DescriptionChanged -> {
-                savedStateHandle[KEY_DESCRIPTION] = action.description
-                _uiState.update { it.copy(description = action.description) }
-            }
-
             is PhotoUploadUiAction.InstagramUploadAgreedChanged -> {
                 consentGeneration++
                 savedStateHandle[KEY_INSTAGRAM_AGREED] = action.agreed
                 _uiState.update { it.copy(instagramConsent = it.instagramConsent.withAgreed(action.agreed)) }
             }
 
-            is PhotoUploadUiAction.InstagramIdChanged -> {
-                consentGeneration++
-                _uiState.update { state ->
-                    val consent = state.instagramConsent.withInstagramId(action.instagramId)
-                    savedStateHandle[KEY_INSTAGRAM_ID] = consent.instagramId
-                    state.copy(instagramConsent = consent)
-                }
-            }
-
             PhotoUploadUiAction.SubmitClicked -> submit()
         }
     }
 
+    /**
+     * 뒤로 가려 할 때 부른다. 화면을 닫아도 되면 true다.
+     * 초안은 수집된 상태가 아니라 그 순간 칸의 글로 본다. 입력 직후(변경 알림 전)에 눌러도 글을 잃지 않는다.
+     * 전시 중이면 아무것도 하지 않고, 초안이 있으면 버리기 확인창을 띄운다.
+     */
+    fun onBackRequested(): Boolean {
+        if (_uiState.value.isSubmitting) return false
+        if (hasUnsavedDraft()) {
+            _uiState.update { it.copy(showsDiscardConfirmation = true) }
+            return false
+        }
+        return true
+    }
+
+    private fun hasUnsavedDraft(): Boolean = _uiState.value.selectedImage != null || hasTextDraft()
+
+    // 사용자가 칸을 고치면 프로세스가 끝나도 남도록 저장한다. ID를 고치면 서버가 거절한 오류를 지우고,
+    // 늦게 도착한 저장된 동의가 사용자의 입력을 덮지 않게 한다(consentGeneration).
+    private fun collectTextEdits() {
+        viewModelScope.launch {
+            caption.collectUserEdits {
+                savedStateHandle[KEY_CAPTION] = it
+                updateTextDraft()
+            }
+        }
+        viewModelScope.launch {
+            description.collectUserEdits {
+                savedStateHandle[KEY_DESCRIPTION] = it
+                updateTextDraft()
+            }
+        }
+        viewModelScope.launch {
+            instagramId.collectUserEdits { id ->
+                consentGeneration++
+                savedStateHandle[KEY_INSTAGRAM_ID] = id
+                _uiState.update { it.copy(instagramConsent = it.instagramConsent.withInstagramIdEdited()) }
+            }
+        }
+    }
+
+    private fun hasTextDraft(): Boolean = caption.text.isNotBlank() || description.text.isNotBlank()
+
+    private fun updateTextDraft() {
+        _uiState.update { it.copy(hasTextDraft = hasTextDraft()) }
+    }
+
+    /** 버리기 확인창을 닫는다. 화면을 닫는 것은 Route가 한다. */
     fun onDiscardConfirmed() {
         val state = _uiState.value
         if (!state.showsDiscardConfirmation || state.isSubmitting) return
         onDiscardDismissed()
-        sendUiEvent(PhotoUploadUiEvent.NavigateBack)
     }
 
     fun onDiscardDismissed() {
@@ -168,6 +212,16 @@ class PhotoUploadViewModel(
         } else {
             replaceSelectedImage(image, PhotoEdit())
         }
+    }
+
+    /**
+     * 업로드 화면에 있을 때 다른 앱에서 공유한 사진을 받아 사진을 고른 것처럼 편집을 시작한다. 받았으면 true다.
+     * 적어 둔 글은 그대로 두고, 편집 중이던 사진은 공유한 사진으로 바뀐다. 제출 중이면 받지 않는다.
+     */
+    fun takeSharedImage(image: String): Boolean {
+        if (_uiState.value.isSubmitting) return false
+        onImageSelected(image)
+        return true
     }
 
     fun onPhotoClick() {
@@ -233,6 +287,11 @@ class PhotoUploadViewModel(
         }
     }
 
+    /** 재인증 필요를 처리한 뒤 부른다. 로그인하고 돌아와도 다시 로그인 화면으로 가지 않게 비운다. 쓰던 내용은 남긴다. */
+    fun reauthenticationHandled() {
+        _uiState.update { it.copy(isReauthenticationRequired = false) }
+    }
+
     fun reset() {
         consentGeneration++
         val topicTitle = _uiState.value.topicTitle
@@ -243,6 +302,9 @@ class PhotoUploadViewModel(
         savedStateHandle.remove<String>(KEY_INSTAGRAM_ID)
         savedStateHandle.remove<String>(KEY_SELECTED_IMAGE)
         savedStateHandle.remove<HashMap<String, String>>(KEY_SELECTED_EDIT)
+        caption.setText("")
+        description.setText("")
+        instagramId.setText("")
         _uiState.value = PhotoUploadUiState(topicTitle = topicTitle)
         loadConsentPreference()
     }
@@ -267,6 +329,7 @@ class PhotoUploadViewModel(
             if (consent != null && generation == consentGeneration && activeUserId == userId) {
                 savedStateHandle[KEY_INSTAGRAM_AGREED] = consent.agreed
                 savedStateHandle[KEY_INSTAGRAM_ID] = consent.instagramId.orEmpty()
+                instagramId.setText(consent.instagramId.orEmpty())
                 _uiState.update { it.copy(instagramConsent = consent.toInputState()) }
             }
         }
@@ -290,15 +353,13 @@ class PhotoUploadViewModel(
             savedStateHandle.remove<HashMap<String, String>>(KEY_SELECTED_EDIT)
         }
         return PhotoUploadUiState(
-            caption = savedStateHandle[KEY_CAPTION] ?: "",
-            description = savedStateHandle[KEY_DESCRIPTION] ?: "",
             instagramConsent = InstagramConsentInputState(
                 agreed = savedStateHandle[KEY_INSTAGRAM_AGREED] ?: false,
-                instagramId = savedStateHandle[KEY_INSTAGRAM_ID] ?: "",
             ),
             selectedImage = savedStateHandle[KEY_SELECTED_IMAGE],
             selectedEdit = edit ?: PhotoEdit(),
             topicTitle = postCreationRepository.getCachedCreationTopic(topicDate)?.title,
+            hasTextDraft = hasTextDraft(),
             pendingMessage = if (edit == null) nextToast(RESTORED_EDIT_FAILED_MESSAGE) else null,
         )
     }
@@ -324,10 +385,6 @@ class PhotoUploadViewModel(
                 }
             }
         }
-    }
-
-    private fun sendUiEvent(event: PhotoUploadUiEvent) {
-        _uiEvent.trySend(event)
     }
 
     private fun submit() {
@@ -432,7 +489,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 if (generation == imageGeneration) {
                     val pendingMessage = nextToast(GENERIC_ERROR_MESSAGE)
                     _uiState.update {
@@ -455,9 +513,9 @@ class PhotoUploadViewModel(
         val state = _uiState.value
         val imageUri = state.selectedImage ?: return
         val edit = state.selectedEdit
-        val caption = state.caption
-        val description = state.description
-        val instagramConsent = state.instagramConsent.toConsent()
+        val captionText = caption.text
+        val descriptionText = description.text
+        val instagramConsent = state.instagramConsent.toConsent(instagramId.text)
         val requestUserId = activeUserId
         preparedImage = null
         submissionJob = viewModelScope.launch {
@@ -465,8 +523,8 @@ class PhotoUploadViewModel(
                 when (
                     val result = postCreationRepository.createPost(
                         preparation = preparation,
-                        title = caption,
-                        description = description,
+                        title = captionText,
+                        description = descriptionText,
                         topic = topic,
                         instagramConsent = instagramConsent,
                     )
@@ -487,7 +545,7 @@ class PhotoUploadViewModel(
                                 completedSubmission = PhotoUploadSubmission(
                                     imageModel = imageUri,
                                     edit = edit,
-                                    caption = caption,
+                                    caption = captionText,
                                     content = result.value.toSuccessContent(),
                                 ),
                             )
@@ -503,7 +561,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 val pendingMessage = nextToast(GENERIC_ERROR_MESSAGE)
                 _uiState.update {
                     it.copy(
@@ -557,7 +616,8 @@ class PhotoUploadViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                crashReporter?.recordNonFatal(error, CrashFlow.PhotoUpload)
                 _uiState.update {
                     it.copy(
                         isTopicLoading = false,
@@ -580,8 +640,7 @@ class PhotoUploadViewModel(
             return
         }
         if (failure == PostCreationFailure.ReauthenticationRequired) {
-            _uiState.update { it.copy(isSubmitting = false) }
-            sendUiEvent(PhotoUploadUiEvent.ReauthenticationRequired)
+            _uiState.update { it.copy(isSubmitting = false, isReauthenticationRequired = true) }
             return
         }
 
@@ -596,8 +655,9 @@ class PhotoUploadViewModel(
 
     private fun handleTopicFailure(failure: PostCreationFailure) {
         if (failure == PostCreationFailure.ReauthenticationRequired) {
-            _uiState.update { it.copy(isTopicLoading = false, isSubmitting = false) }
-            sendUiEvent(PhotoUploadUiEvent.ReauthenticationRequired)
+            _uiState.update {
+                it.copy(isTopicLoading = false, isSubmitting = false, isReauthenticationRequired = true)
+            }
             return
         }
 
@@ -635,6 +695,7 @@ class PhotoUploadViewModel(
         private const val KEY_INSTAGRAM_ID = "upload_instagram_id"
         private const val KEY_SELECTED_IMAGE = "upload_selected_image"
         private const val KEY_SELECTED_EDIT = "upload_selected_edit"
+        private const val KEY_INITIAL_IMAGE_HANDLED = "upload_initial_image_handled"
         private const val RESTORED_EDIT_FAILED_MESSAGE = "사진 편집 정보를 복원하지 못했어요. 사진을 다시 선택해 주세요."
 
         private const val GENERIC_ERROR_MESSAGE = "전시를 완료하지 못했어요. 다시 시도해 주세요."

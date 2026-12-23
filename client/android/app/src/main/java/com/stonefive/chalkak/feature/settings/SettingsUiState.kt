@@ -15,4 +15,7 @@ data class SettingsUiState(
 enum class SettingsAccountDialog {
     LOGOUT,
     WITHDRAW,
+
+    /** 회원탈퇴 첫 확인 뒤에 한 번 더 묻는 최종 확인. 여기서 확인해야 탈퇴 API를 호출한다. */
+    WITHDRAW_FINAL,
 }

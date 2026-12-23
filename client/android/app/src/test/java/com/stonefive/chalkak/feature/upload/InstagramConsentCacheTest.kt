@@ -2,6 +2,7 @@ package com.stonefive.chalkak.feature.upload
 
 import androidx.lifecycle.SavedStateHandle
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.domain.model.InstagramConsent
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
@@ -32,11 +33,19 @@ class InstagramConsentCacheTest {
             ),
         )
         advanceUntilIdle()
-        assertEquals("draft", model.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "draft",
+            model.instagramIdState.text
+                .toString(),
+        )
         assertEquals(false, model.uiState.value.instagramConsent.agreed)
         model.reset()
         advanceUntilIdle()
-        assertEquals("cached", model.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "cached",
+            model.instagramIdState.text
+                .toString(),
+        )
         assertEquals(true, model.uiState.value.instagramConsent.agreed)
     }
 
@@ -44,10 +53,14 @@ class InstagramConsentCacheTest {
     fun `늦게 도착한 캐시는 사용자가 바꾼 입력을 덮지 않는다`() = runTest {
         val cache = FakeInstagramConsentPreferences().apply { readGate = CompletableDeferred() }
         val model = model(cache)
-        model.onAction(PhotoUploadUiAction.InstagramIdChanged("typing"))
+        model.instagramIdState.input("typing")
         cache.readGate!!.complete(InstagramConsent(true, "cached"))
         advanceUntilIdle()
-        assertEquals("typing", model.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "typing",
+            model.instagramIdState.text
+                .toString(),
+        )
     }
 
     @Test
@@ -56,10 +69,18 @@ class InstagramConsentCacheTest {
         val session = MutableStateFlow<UserSessionState>(UserSessionState.ReauthenticationRequired("user-a"))
         val model = model(cache, session = session)
         advanceUntilIdle()
-        assertEquals("", model.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "",
+            model.instagramIdState.text
+                .toString(),
+        )
         session.value = UserSessionState.Authenticated("user-a")
         advanceUntilIdle()
-        assertEquals("cached", model.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "cached",
+            model.instagramIdState.text
+                .toString(),
+        )
         assertEquals(true, model.uiState.value.instagramConsent.agreed)
     }
 
@@ -76,7 +97,7 @@ class InstagramConsentCacheTest {
         )
         model.onImageSelected("content://photo")
         model.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        model.onAction(PhotoUploadUiAction.InstagramIdChanged("typed"))
+        model.instagramIdState.input("typed")
         model.onAction(PhotoUploadUiAction.SubmitClicked)
         advanceUntilIdle()
         assertEquals(emptyList<Pair<String, InstagramConsent>>(), cache.saved)
@@ -107,7 +128,11 @@ class InstagramConsentCacheTest {
         cache.value = InstagramConsent(true, "new-cache")
         val restored = model(cache, snapshot)
         advanceUntilIdle()
-        assertEquals("cached", restored.uiState.value.instagramConsent.instagramId)
+        assertEquals(
+            "cached",
+            restored.instagramIdState.text
+                .toString(),
+        )
         assertEquals(false, restored.uiState.value.instagramConsent.agreed)
     }
 
@@ -155,7 +180,7 @@ class InstagramConsentCacheTest {
         )
         model.onImageSelected("content://photo")
         model.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        model.onAction(PhotoUploadUiAction.InstagramIdChanged("account-a"))
+        model.instagramIdState.input("account-a")
         model.onAction(PhotoUploadUiAction.SubmitClicked)
         session.value = UserSessionState.Authenticated("user-b")
         posts.await!!.complete(Unit)
