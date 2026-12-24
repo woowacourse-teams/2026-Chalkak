@@ -52,13 +52,19 @@ if [[ -z "${ready:-}" ]]; then
 fi
 
 # 개발 관리자 우회(local 프로필 전용)로 실제 관리자 API를 부른다.
-today="$(TZ=Asia/Seoul date +%F)"
+# 주제는 참여 시작 전에만 등록할 수 있어 몇 초 뒤에 시작하게 만들고, 열릴 때까지 기다린다.
+opens_in=10
+starts_epoch="$(($(date +%s) + opens_in))"
+today="$(TZ=Asia/Seoul date -d "@$starts_epoch" +%F)"
+starts_at="$(date -u -d "@$starts_epoch" +%FT%TZ)"
+ends_at="$(date -u -d "@$((starts_epoch + 86400))" +%FT%TZ)"
 status="$(call -o "$work/topic.json" -w '%{http_code}' -X POST "https://localhost:$port/api/v1/admin/topics" \
   -H 'Content-Type: application/json' \
-  -d "{\"title\":\"E2E 테스트 주제\",\"topicDate\":\"$today\",\"startsAt\":\"${today}T00:00:00+09:00\",\"endsAt\":\"${today}T23:59:59+09:00\"}")"
+  -d "{\"title\":\"E2E 테스트 주제\",\"topicDate\":\"$today\",\"startsAt\":\"$starts_at\",\"endsAt\":\"$ends_at\"}")"
 if [[ "$status" != "201" ]]; then
   echo "::error::오늘 주제를 만들지 못했습니다. HTTP $status"
   cat "$work/topic.json"
   exit 1
 fi
+sleep "$((opens_in + 1))"
 echo "E2E 백엔드 준비 완료: https://localhost:$port ($today 주제 등록)"
