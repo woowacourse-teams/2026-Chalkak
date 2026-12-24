@@ -19,6 +19,11 @@ jobs:
     name: Android E2E (dev 서버)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # 임시: 불안정 재현용으로 같은 검사를 5번 동시에 돌린다. 검증이 끝나면 지운다.
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3, 4, 5]
 
     env:
       MAESTRO_VERSION: 2.13.0
@@ -123,7 +128,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: android-e2e-failure-${{ github.run_attempt }}
+          name: android-e2e-failure-${{ matrix.trial }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e2e/**
           if-no-files-found: ignore
           retention-days: 3
