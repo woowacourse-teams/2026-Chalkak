@@ -1,0 +1,22 @@
+appId: com.stonefive.chalkak.debug
+name: 비로그인이면 기록 탭은 막히고 로그인 화면으로 갈 수 있다
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "로그인 없이 사진 둘러보기"
+    timeout: 60000
+- tapOn: "로그인 없이 사진 둘러보기"
+- extendedWaitUntil:
+    visible: "사진을 전시하려면 로그인이 필요해요"
+    timeout: 30000
+
+# 기록 탭을 눌러도 이동하지 않고 홈에 남는다.
+- tapOn: "기록"
+- waitForAnimationToEnd
+- assertVisible: "사진을 전시하려면 로그인이 필요해요"
+
+- tapOn: "로그인하기"
+- extendedWaitUntil:
+    visible: "로그인 없이 사진 둘러보기"
+    timeout: 15000

@@ -1,0 +1,30 @@
+appId: com.stonefive.chalkak.debug
+name: 비로그인으로 홈·전시·설정 탭을 둘러본다
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "로그인 없이 사진 둘러보기"
+    timeout: 60000
+- tapOn: "로그인 없이 사진 둘러보기"
+- extendedWaitUntil:
+    visible: "사진을 전시하려면 로그인이 필요해요"
+    timeout: 30000
+
+- tapOn: "전시"
+# 날짜에 따라 둘 중 하나가 보인다.
+- extendedWaitUntil:
+    visible: "(같은 주제에서 다른 시선을 느껴보세요|가장 사람들이 좋아했던 사진들이에요)"
+    timeout: 30000
+- waitForAnimationToEnd
+- assertNotVisible: "전시를 불러오지 못했어요"
+
+- tapOn: "설정"
+- extendedWaitUntil:
+    visible: "정보 및 약관"
+    timeout: 15000
+
+- tapOn: "홈"
+- extendedWaitUntil:
+    visible: "사진을 전시하려면 로그인이 필요해요"
+    timeout: 15000
