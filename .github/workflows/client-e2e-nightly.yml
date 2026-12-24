@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   android:
-    name: Android E2E (dev 서버)
+    name: Android E2E
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # 임시: 불안정 재현용으로 같은 검사를 5번 동시에 돌리고, 6번은 일부러 실패시킨다. 검증이 끝나면 지운다.
@@ -24,6 +24,21 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3, 4, 5, 6]
+
+    services:
+      postgres:
+        image: postgres:18.4
+        env:
+          POSTGRES_DB: chalkak
+          POSTGRES_USER: chalkak
+          POSTGRES_PASSWORD: local-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chalkak -d chalkak"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       MAESTRO_VERSION: 2.13.0
@@ -44,11 +59,23 @@ jobs:
           sed -i 's/정보 및 약관/없는 문구/' client/e2e/android/guest-tabs.yaml
           grep -q '없는 문구' client/e2e/android/guest-tabs.yaml
 
-      - name: Set up JDK 21
+      # 백엔드 코드는 client/develop에 없어 백엔드 개발 브랜치에서 가져온다.
+      - name: Checkout backend
+        uses: actions/checkout@v6
+        with:
+          ref: be/develop
+          path: e2e-backend
+          sparse-checkout: backend
+          persist-credentials: false
+
+      # 백엔드는 25, Android는 21을 쓴다. 마지막에 적은 21이 기본값이 된다.
+      - name: Set up JDK 25 and 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: |
+            25
+            21
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -57,19 +84,30 @@ jobs:
           # client/develop의 캐시는 main에서 읽을 수 없어 이 워크플로가 직접 저장한다.
           cache-read-only: false
 
+      - name: Build backend
+        working-directory: e2e-backend/backend
+        run: JAVA_HOME="$JAVA_HOME_25_X64" ./gradlew bootJar --stacktrace
+
+      - name: Start backend
+        run: |
+          set -euo pipefail
+
+          jar="$(find "$PWD/e2e-backend/backend/build/libs" -name '*.jar' ! -name '*-plain.jar')"
+          E2E_JAVA="$JAVA_HOME_25_X64/bin/java" client/e2e/server/start.sh "$jar" "$RUNNER_TEMP/server"
+          client/e2e/server/trust-android.sh "$RUNNER_TEMP/server/server.crt" client/android
+
       - name: Create local.properties
         working-directory: client/android
         env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
-          API_BASE_URL_DEV: ${{ secrets.API_BASE_URL_DEV }}
+          # 러너 안의 백엔드만 쓴다. 운영·개발 서버 주소는 넣지 않는다.
+          API_BASE_URL: https://10.0.2.2:8443/api/v1/
+          API_BASE_URL_DEV: https://10.0.2.2:8443/api/v1/
           GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
           KAKAO_NATIVE_APP_KEY: ${{ secrets.KAKAO_NATIVE_APP_KEY }}
           KAKAO_DEBUG_NATIVE_APP_KEY: ${{ secrets.KAKAO_DEBUG_NATIVE_APP_KEY }}
         run: |
           set -euo pipefail
 
-          : "${API_BASE_URL:?API_BASE_URL secret is required}"
-          : "${API_BASE_URL_DEV:?API_BASE_URL_DEV secret is required}"
           : "${GOOGLE_SERVER_CLIENT_ID:?GOOGLE_SERVER_CLIENT_ID secret is required}"
           : "${KAKAO_NATIVE_APP_KEY:?KAKAO_NATIVE_APP_KEY secret is required}"
           : "${KAKAO_DEBUG_NATIVE_APP_KEY:?KAKAO_DEBUG_NATIVE_APP_KEY secret is required}"
@@ -149,6 +187,7 @@ jobs:
           name: android-e2e-failure-${{ matrix.trial }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/e2e/**
+            ${{ runner.temp }}/server/server.log
             !${{ runner.temp }}/e2e/**/device-logcat.txt
           if-no-files-found: ignore
           retention-days: 3

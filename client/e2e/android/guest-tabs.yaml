@@ -11,13 +11,16 @@ name: 비로그인으로 홈·전시·설정 탭을 둘러본다
     visible: "사진을 전시하려면 로그인이 필요해요"
     timeout: 30000
 
-- tapOn: "전시"
-# 날짜에 따라 둘 중 하나가 보인다.
+# 러너 안의 서버에 만든 주제(client/e2e/server/start.sh)가 보이면 앱이 그 서버에 연결된 것이다.
 - extendedWaitUntil:
-    visible: "(같은 주제에서 다른 시선을 느껴보세요|가장 사람들이 좋아했던 사진들이에요)"
+    visible: ".*E2E 테스트 주제.*"
     timeout: 30000
-- waitForAnimationToEnd
-- assertNotVisible: "전시를 불러오지 못했어요"
+
+- tapOn: "전시"
+# 헤더 문구는 불러오기 전이나 실패했을 때도 보인다. 서버 응답이 있어야 나오는 사진의 좋아요 수나 빈 목록 안내로 확인한다.
+- extendedWaitUntil:
+    visible: "(좋아요 [0-9]+|아직 올라온 사진이 없어요|이 날 올라온 사진이 없어요)"
+    timeout: 30000
 
 - tapOn: "설정"
 - extendedWaitUntil:
