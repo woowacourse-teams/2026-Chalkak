@@ -8,10 +8,11 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException, HTTPSConnection
 from ipaddress import ip_address
-from time import monotonic
+from time import monotonic, sleep
 
 PATH = "/api/v1/app-version?platform=IOS"
 TIMEOUT_SECONDS = 5
+RETRY_DELAY_SECONDS = 5
 MAX_BODY_BYTES = 16 * 1024
 
 
@@ -145,10 +146,18 @@ def inspect_api(
     authorities: tuple[str, ...] = (),
     expected_ips: tuple[str, ...] = (),
     check_dns: bool = False,
+    retry_on_failure: bool = False,
 ) -> dict:
     """가용성에 반영할 결과는 첫 요청 하나뿐이다. 진단 결과는 별도로 첨부한다."""
     primary = check_api(host)
     report = primary.to_dict()
+
+    # 첫 실패를 확인한 시점부터 5초를 센다. IP 우회나 DNS 추가 진단을 먼저 하면
+    # 그 시간만큼 재검사가 늦어진다. 같은 도메인으로 딱 한 번만 다시 요청한다.
+    if retry_on_failure and not primary.success:
+        sleep(RETRY_DELAY_SECONDS)
+        report["retry"] = check_api(host).to_dict()
+
     dns_failed = primary.failed_stage == "DNS"
     if not dns_failed and not check_dns:
         return report
