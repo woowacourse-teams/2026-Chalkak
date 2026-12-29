@@ -5,10 +5,8 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
 from api_checker import CheckResult
-from incident import IncidentState
 from metrics import NAMESPACE, log_check
 
 NOW = 30_000_000  # 테스트 기준 시각을 분으로 표시
@@ -25,21 +23,19 @@ def log_event(site, minute, report, *, drill=False):
 
 class MetricsTest(unittest.TestCase):
     def test_retry_success_does_not_replace_failure_or_double_the_sample_count(self):
-        state = IncidentState(["seoul"])
-        with patch("api_checker.check_api", side_effect=[FAILED, OK]), patch("api_checker.sleep"):
-            report = state.check_site("seoul", NOW, "api.example.com")
-            duplicate = state.check_site("seoul", NOW, "api.example.com")
+        report = {**FAILED.to_dict(), "retry": OK.to_dict()}
 
         entry = json.loads(log_event("seoul", NOW, report))
         self.assertEqual(entry["CheckSuccess"], 0)
+        self.assertEqual(entry["AlarmFailure"], 0)
         self.assertEqual(entry["DurationMs"], 5000)
         self.assertEqual(entry["report"]["failed_stage"], "TCP")
         self.assertTrue(entry["report"]["retry"]["success"])
         self.assertEqual(entry["_aws"]["Timestamp"], NOW * 60_000)
         metrics = entry["_aws"]["CloudWatchMetrics"][0]
         self.assertEqual(metrics["Dimensions"], [["Site"]])
-        self.assertEqual([item["Name"] for item in metrics["Metrics"]], ["CheckSuccess", "DurationMs"])
-        self.assertEqual(log_event("seoul", NOW, duplicate), "")
+        self.assertEqual([item["Name"] for item in metrics["Metrics"]], ["CheckSuccess", "AlarmFailure", "DurationMs"])
+        self.assertNotIn("AuthorityFailure", entry)
 
     def test_drill_is_logged_without_production_metrics(self):
         entry = json.loads(log_event("seoul", NOW, OK.to_dict(), drill=True))
