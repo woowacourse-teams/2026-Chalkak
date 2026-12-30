@@ -1,6 +1,7 @@
 package com.stonefive.chalkak.baselineprofile
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -12,10 +13,17 @@ internal const val TARGET_PACKAGE = "com.stonefive.chalkak"
 private const val GUEST_BUTTON = "로그인 없이 사진 둘러보기"
 private const val HOME_GUEST_MESSAGE = "사진을 전시하려면 로그인이 필요해요"
 private const val DISPLAY_TAB = "전시"
+private const val PREVIOUS_DATE = "이전 날짜"
 private const val SETTINGS_TAB = "설정"
 private const val SETTINGS_CONTENT = "정보 및 약관"
 private val LikeCount: Pattern = Pattern.compile("좋아요 [0-9]+.*")
+
+// 오늘과 지난 날짜의 빈 화면 문구가 서로 다르다.
+private val DisplayEmpty: Pattern = Pattern.compile("아직 올라온 사진이 없어요|이 날 올라온 사진이 없어요")
 private const val TIMEOUT_MILLIS = 30_000L
+private const val EMPTY_GONE_TIMEOUT_MILLIS = 5_000L
+private const val POLL_MILLIS = 200L
+private const val MAX_EMPTY_DAYS = 6
 private const val SCROLL_STEPS = 20
 private const val SCROLL_COUNT = 3
 
@@ -31,8 +39,25 @@ internal fun MacrobenchmarkScope.enterHomeAsGuest() {
 
 internal fun MacrobenchmarkScope.openDisplayTab() {
     openTab(DISPLAY_TAB)
-    // 헤더는 불러오기 전에도 보이므로, 서버 응답이 있어야 나오는 좋아요 수로 확인한다.
-    waitFor(By.desc(LikeCount))
+    // 자정 직후처럼 오늘 사진이 아직 없으면 사진이 있는 날까지 하루씩 거슬러 간다.
+    repeat(MAX_EMPTY_DAYS) {
+        if (hasDisplayPhotos()) return
+        device.findObject(By.desc(PREVIOUS_DATE)).click()
+        device.wait(Until.gone(By.text(DisplayEmpty)), EMPTY_GONE_TIMEOUT_MILLIS)
+    }
+    check(hasDisplayPhotos()) { "최근 ${MAX_EMPTY_DAYS + 1}일 전시에 사진이 없어요" }
+}
+
+// 헤더는 불러오기 전에도 보이므로, 서버 응답이 있어야 나오는 좋아요 수나 빈 화면 문구로 확인한다.
+private fun MacrobenchmarkScope.hasDisplayPhotos(): Boolean {
+    val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadline) {
+        if (device.hasObject(By.desc(LikeCount))) return true
+        if (device.hasObject(By.text(DisplayEmpty))) return false
+        SystemClock.sleep(POLL_MILLIS)
+    }
+    val texts = device.findObjects(By.text(Pattern.compile(".+"))).mapNotNull { it.text }
+    error("전시를 불러오지 못했어요. 화면에 보이는 글자: $texts")
 }
 
 internal fun MacrobenchmarkScope.openSettingsTab() {
