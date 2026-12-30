@@ -2,6 +2,8 @@ package com.stonefive.chalkak
 
 import android.app.Application
 import com.kakao.sdk.common.KakaoSdk
+import com.stonefive.chalkak.core.trace.StartupSection
+import com.stonefive.chalkak.core.trace.traceSection
 import com.stonefive.chalkak.data.remote.config.FirebaseAppConfigRepository
 import com.stonefive.chalkak.di.CrashReportContext
 import com.stonefive.chalkak.di.PushDeviceRegistrar
@@ -22,10 +24,10 @@ class ChalkakApplication : Application() {
     lateinit var crashReportContext: Lazy<CrashReportContext>
 
     override fun onCreate() {
-        super.onCreate()
-        KakaoSdk.init(this, BuildConfig.KAKAO_NATIVE_APP_KEY)
-        appConfigRepository.get().start()
-        pushDeviceRegistrar.get().start()
-        crashReportContext.get().start()
+        traceSection(StartupSection.INJECT) { super.onCreate() }
+        traceSection(StartupSection.KAKAO) { KakaoSdk.init(this, BuildConfig.KAKAO_NATIVE_APP_KEY) }
+        traceSection(StartupSection.REMOTE_CONFIG) { appConfigRepository.get().start() }
+        traceSection(StartupSection.PUSH) { pushDeviceRegistrar.get().start() }
+        traceSection(StartupSection.CRASH_REPORT) { crashReportContext.get().start() }
     }
 }
