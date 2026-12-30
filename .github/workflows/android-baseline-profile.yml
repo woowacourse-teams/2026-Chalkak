@@ -5,8 +5,7 @@ on:
   push:
     branches:
       - client/develop
-    paths:
-      - client/android/app/build.gradle.kts
+      - 'client/chore/#1140-android-baseline-profile-ci'
   workflow_dispatch:
 
 permissions:
@@ -44,7 +43,7 @@ jobs:
           : "${current:?versionName not found in $file}"
 
           changed=true
-          if [[ "$EVENT_NAME" == "push" ]]; then
+          if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF_NAME" == "client/develop" ]]; then
             previous="$(version_at "$BEFORE_SHA" || true)"
             echo "versionName: ${previous:-none} -> $current"
             if [[ "$previous" == "$current" ]]; then changed=false; fi
