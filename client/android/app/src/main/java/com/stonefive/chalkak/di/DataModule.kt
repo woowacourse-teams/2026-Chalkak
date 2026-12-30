@@ -134,16 +134,20 @@ object DataModule {
         topicRemoteDataSource: TopicRemoteDataSource,
         imageUploader: PostImageUploader,
         uploadedPhotoStore: UploadedPostPhotoStore,
-    ): PostCreationRepository = PostCreationRepositoryImpl(
-        remoteDataSource = remoteDataSource,
-        topicRemoteDataSource = topicRemoteDataSource,
-        imageEncoder = AndroidPostImageEncoder(
-            contentResolver = context.contentResolver,
-            cacheDir = context.cacheDir,
-        ),
-        imageUploader = imageUploader,
-        uploadedPhotoStore = uploadedPhotoStore,
-    )
+    ): PostCreationRepository {
+        val preparedImageDirectory = File(context.noBackupFilesDir, PREPARED_POST_IMAGE_DIRECTORY)
+        return PostCreationRepositoryImpl(
+            remoteDataSource = remoteDataSource,
+            topicRemoteDataSource = topicRemoteDataSource,
+            imageEncoder = AndroidPostImageEncoder(
+                contentResolver = context.contentResolver,
+                cacheDir = preparedImageDirectory,
+            ),
+            imageUploader = imageUploader,
+            uploadedPhotoStore = uploadedPhotoStore,
+            preparedImageDirectory = preparedImageDirectory,
+        )
+    }
 
     @Provides
     @Singleton
@@ -227,3 +231,6 @@ private const val REMOTE_CONFIG_FETCH_INTERVAL_SECONDS = 60L * 60L
 
 // 서버 처리 전 홈에 보여 줄 업로드 사진을 두는 캐시 하위 폴더
 private const val UPLOADED_POST_PHOTO_DIRECTORY = "uploaded-post-photo"
+
+// 올리기 전에 준비한 이미지를 두는 noBackupFilesDir 하위 폴더. 저장소가 만들어질 때 통째로 비우므로 다른 파일을 두지 않는다.
+private const val PREPARED_POST_IMAGE_DIRECTORY = "prepared-post-image"
