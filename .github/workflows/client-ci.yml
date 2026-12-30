@@ -143,6 +143,16 @@ jobs:
           printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
           printf '%s' "$FIREBASE_DEBUG_GOOGLE_SERVICES_JSON" > app/src/debug/google-services.json
 
+      # 카카오 SDK 저장소 접속이 가끔 시간 초과로 끊긴다. 코드 오류까지 다시 돌리지 않게 라이브러리를 받는 단계만 다시 시도한다.
+      - name: Download dependencies
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:checkDebugAarMetadata --stacktrace; then exit 0; fi
+            echo "::warning::Dependency download failed (attempt $attempt/3)."
+            sleep 20
+          done
+          exit 1
+
       - name: Compile debug sources
         run: ./gradlew compileDebugKotlin --stacktrace
 
