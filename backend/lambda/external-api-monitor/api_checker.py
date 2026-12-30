@@ -35,6 +35,8 @@ class CheckResult:
 
 def valid_app_version(body: bytes) -> bool:
     """HTTP 200이어도 오류 페이지나 다른 플랫폼의 응답이면 실패로 본다."""
+    # 검사 조건을 바꿀 때는 서버의 AppVersionResponse와 AppVersionControllerTest를 함께 확인한다.
+    # 서버와 검사기가 기대하는 필드가 다르면 HTTP 200을 받아도 RESPONSE 오류로 기록된다.
     try:
         data = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError):
