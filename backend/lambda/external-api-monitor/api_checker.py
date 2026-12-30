@@ -139,6 +139,15 @@ def check_api(host: str, *, origin_ip: str | None = None) -> CheckResult:
     return CheckResult(checked_at, round(elapsed * 1000), status, failure, stage if failure else None)
 
 
+def check_with_retry(host: str, *, retry_on_failure: bool = True) -> dict:
+    """첫 요청과 필요한 재검사만 마친다. 여기까지 끝나면 가용성과 경보 값이 정해진다."""
+    report = check_api(host).to_dict()
+    if retry_on_failure and not report["success"]:
+        sleep(RETRY_DELAY_SECONDS)
+        report["retry"] = check_api(host).to_dict()
+    return report
+
+
 def inspect_api(
     host: str,
     *,
@@ -148,21 +157,19 @@ def inspect_api(
     check_dns: bool = False,
     retry_on_failure: bool = False,
 ) -> dict:
-    """가용성에 반영할 결과는 첫 요청 하나뿐이다. 진단 결과는 별도로 첨부한다."""
-    primary = check_api(host)
-    report = primary.to_dict()
+    """터미널에서 직접 실행할 때는 기존처럼 검사와 진단을 한 결과로 보여 준다."""
+    report = check_with_retry(host, retry_on_failure=retry_on_failure)
+    dns_failed = report["failed_stage"] == "DNS"
+    if dns_failed or check_dns:
+        report.update(diagnose(host, dns_failed=dns_failed, origin_ip=origin_ip,
+                               authorities=authorities, expected_ips=expected_ips))
+    return report
 
-    # 첫 실패를 확인한 시점부터 5초를 센다. IP 우회나 DNS 추가 진단을 먼저 하면
-    # 그 시간만큼 재검사가 늦어진다. 같은 도메인으로 딱 한 번만 다시 요청한다.
-    if retry_on_failure and not primary.success:
-        sleep(RETRY_DELAY_SECONDS)
-        report["retry"] = check_api(host).to_dict()
 
-    dns_failed = primary.failed_stage == "DNS"
-    if not dns_failed and not check_dns:
-        return report
-
-    # 여기부터는 원인 조사다. 진단이 중단돼도 첫 요청과 재검사 결과는 지표로 남긴다.
+def diagnose(host: str, *, dns_failed: bool, origin_ip: str | None,
+             authorities: tuple[str, ...], expected_ips: tuple[str, ...]) -> dict:
+    """접속 결과와 별개로 원인을 조사한다. 이 결과는 가용성 표본에 포함하지 않는다."""
+    report = {}
     try:
         # curl --resolve처럼 접속 IP만 바꾸고 원래 도메인으로 인증서를 검증한다.
         if dns_failed and origin_ip:

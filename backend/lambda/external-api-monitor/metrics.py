@@ -1,46 +1,56 @@
-"""CloudWatch가 한 줄의 JSON에서 그래프와 경보에 필요한 숫자를 꺼내도록 한다."""
+"""CloudWatch가 API 검사와 추가 진단 로그에서 서로 다른 지표를 읽도록 한다."""
 
 import json
 
 NAMESPACE = "Chalkak/ExternalApi"
 
 
-def log_check(site: str, minute: int, report: dict, *, drill: bool = False) -> None:
-    # 예를 들어 첫 요청이 실패하고 재검사가 성공했다면 두 값은 모두 0이다.
-    # CheckSuccess 0은 가용성에 실패 한 건, AlarmFailure 0은 긴급 경보를 울리지 않는다는 뜻이다.
-    failed_twice = False
-    if not report["success"]:
-        failed_twice = not report["retry"]["success"]
+def log_check(site: str, minute: int, report: dict, *, request_id: str | None = None, drill: bool = False) -> None:
+    # 가용성은 첫 요청으로만 계산한다. 재검사도 실패한 경우에만 장애 경보를 울린다.
+    values = {
+        "CheckSuccess": int(report["success"]),
+        "AlarmFailure": int(failed_twice(report)),
+        "DurationMs": report["duration_ms"],
+    }
+    _emit("api", site, minute, request_id, report, values, drill)
+
+
+def failed_twice(report: dict) -> bool:
+    return not report["success"] and not report["retry"]["success"]
+
+
+def log_diagnostics(site: str, minute: int, report: dict, *, api_failed: bool,
+                    request_id: str | None, drill: bool) -> None:
+    # API 장애와 중복으로 알리지 않는다. 진단 결과가 없을 때도 정상 신호를 만들지 않는다.
+    authority = report.get("dns", {}).get("authority", {})
+    values = {}
+    if authority and not api_failed:
+        values["AuthorityFailure"] = int(any(result["status"] != "OK" for result in authority.values()))
+    _emit("dns", site, minute, request_id, report, values, drill)
+
+
+def _emit(kind, site, minute, request_id, report, values, drill):
+    # 두 줄은 실행 ID로 연결한다. 지표는 기존처럼 검사 지점(Site)별로만 집계한다.
     entry = {
-        "kind": "api_drill" if drill else "api_check",
+        "kind": f"{kind}_drill" if drill else f"{kind}_check",
         "Site": site,
         "scheduled_minute": minute,
-        "CheckSuccess": int(report["success"]),
-        "AlarmFailure": int(failed_twice),
-        "DurationMs": report["duration_ms"],
-        "report": report,  # 실패 단계와 DNS 진단 결과는 로그에서 상세히 확인한다.
+        "request_id": request_id,
+        "report": report,
+        **values,
     }
-    metrics = [
-        {"Name": "CheckSuccess", "Unit": "Count"},
-        {"Name": "AlarmFailure", "Unit": "Count"},
-        {"Name": "DurationMs", "Unit": "Milliseconds"},
-    ]
-
-    # API 접속이 가능해도 일부 권한 DNS가 조회를 거부할 수 있다.
-    # API 장애와 중복으로 알리지 않고, 점검하지 않은 분에 가짜 정상 신호도 보내지 않는다.
-    authority = report.get("dns", {}).get("authority", {})
-    if authority and not failed_twice:
-        entry["AuthorityFailure"] = int(any(result["status"] != "OK" for result in authority.values()))
-        metrics.append({"Name": "AuthorityFailure", "Unit": "Count"})
-
-    if not drill:
-        # EMF에서 _aws는 어떤 필드를 지점별 지표로 만들지 알려 준다. 훈련은 로그만 남긴다.
+    if values and not drill:
+        # EMF의 _aws에는 이 줄에서 수집할 지표만 넣는다. DNS 로그에서 API를 또 세지 않는다.
         entry["_aws"] = {
-            "Timestamp": minute * 60_000,  # 예약 시각을 분에서 밀리초로 변환
+            "Timestamp": minute * 60_000,
             "CloudWatchMetrics": [{
                 "Namespace": NAMESPACE,
                 "Dimensions": [["Site"]],
-                "Metrics": metrics,
+                "Metrics": [
+                    {"Name": name, "Unit": "Milliseconds" if name == "DurationMs" else "Count"}
+                    for name in values
+                ],
             }],
         }
-    print(json.dumps(entry, ensure_ascii=False, allow_nan=False))
+    # 강제 종료되면 마지막에 버퍼를 비울 기회가 없다. 로그 한 줄을 쓸 때마다 바로 내보낸다.
+    print(json.dumps(entry, ensure_ascii=False, allow_nan=False), flush=True)

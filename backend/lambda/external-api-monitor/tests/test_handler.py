@@ -30,14 +30,33 @@ class HandlerTest(unittest.TestCase):
     def tick(self, minute, delay=10):
         scheduled = datetime(2026, 12, 29, 1, minute, tzinfo=timezone.utc)
         self.clock.now.return_value = scheduled + timedelta(seconds=delay)
-        output = io.StringIO()
-        with redirect_stdout(output):
-            result = handler.lambda_handler({"scheduled_at": scheduled.isoformat()}, None)
+        self.output = io.StringIO()
+        with redirect_stdout(self.output):
+            result = handler.lambda_handler({"scheduled_at": scheduled.isoformat()}, Mock(aws_request_id="run-1"))
         if result != "CHECKED":
-            self.assertEqual(output.getvalue(), "")
+            self.assertEqual(self.output.getvalue(), "")
             return result
-        # 한 실행에서 재검사와 DNS 비교까지 하더라도 JSON은 한 줄이어야 한다.
-        return json.loads(output.getvalue())
+        # API와 진단 기록을 함께 찾을 수 있어야 하고, 가용성 표본은 API에만 있어야 한다.
+        api, self.diagnostic = map(json.loads, self.output.getvalue().splitlines())
+        for key in ("Site", "scheduled_minute", "request_id"):
+            self.assertEqual(api[key], self.diagnostic[key])
+        self.assertEqual(api["request_id"], "run-1")
+        self.assertNotIn("AuthorityFailure", api)
+        for key in ("CheckSuccess", "AlarmFailure", "DurationMs"):
+            self.assertNotIn(key, self.diagnostic)
+        return api
+
+    def test_api_result_is_already_printed_if_origin_or_dns_check_stops_execution(self):
+        failure = CheckResult(OK.checked_at, 10, None, "DNS", "DNS")
+        # 강제 종료처럼 일반 예외 처리로 복구할 수 없는 중단을 두 위치에서 재현한다.
+        for minute, origin in enumerate((SystemExit(), OK), start=1):
+            self.request.side_effect = [failure, failure, origin]
+            self.dns.side_effect = SystemExit()
+            with self.assertRaises(SystemExit):
+                self.tick(minute)
+            api = json.loads(self.output.getvalue())
+            self.assertEqual((api["CheckSuccess"], api["AlarmFailure"]), (0, 1))
+            self.assertIn("_aws", api)
 
     def test_success_checks_both_authorities_without_retry_or_public_dns(self):
         entry = self.tick(1)
@@ -75,9 +94,10 @@ class HandlerTest(unittest.TestCase):
             call.request(HOST, origin_ip="192.0.2.1"),
             call.compare(HOST, ("192.0.2.2", "192.0.2.3"), (), include_public=True),
         ])
-        self.assertTrue(entry["report"]["origin"]["success"])
+        self.assertTrue(self.diagnostic["report"]["origin"]["success"])
         self.assertEqual(entry["AlarmFailure"], 1)
-        self.assertNotIn("AuthorityFailure", entry)
+        self.assertNotIn("AuthorityFailure", self.diagnostic)
+        self.assertNotIn("_aws", self.diagnostic)
 
     def test_dns_diagnostic_exception_preserves_failed_sample_and_alarm(self):
         failure = CheckResult(OK.checked_at, 10, None, "DNS", "DNS")
@@ -86,24 +106,27 @@ class HandlerTest(unittest.TestCase):
         entry = self.tick(1)
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (0, 1))
         self.assertEqual(entry["report"]["retry"]["failed_stage"], "DNS")
-        self.assertTrue(entry["report"]["origin"]["success"])
-        self.assertEqual(entry["report"]["diagnostic_error"], "RuntimeError")
+        self.assertTrue(self.diagnostic["report"]["origin"]["success"])
+        self.assertEqual(self.diagnostic["report"]["diagnostic_error"], "RuntimeError")
         self.assertIn("_aws", entry)
 
     def test_periodic_diagnostic_exception_does_not_invent_a_dns_result(self):
         self.dns.side_effect = EOFError()
         entry = self.tick(5)
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
-        self.assertEqual(entry["report"]["diagnostic_error"], "EOFError")
-        self.assertNotIn("AuthorityFailure", entry)
+        self.assertEqual(self.diagnostic["report"]["diagnostic_error"], "EOFError")
+        self.assertNotIn("AuthorityFailure", self.diagnostic)
 
     def test_dns_warning_preserves_api_success_and_can_clear_next_minute(self):
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
         entry = self.tick(5)
-        self.assertEqual(entry["AuthorityFailure"], 1)
+        self.assertEqual(self.diagnostic["AuthorityFailure"], 1)
+        metrics = self.diagnostic["_aws"]["CloudWatchMetrics"][0]["Metrics"]
+        self.assertEqual(metrics, [{"Name": "AuthorityFailure", "Unit": "Count"}])
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "OK"}}}
-        self.assertEqual(self.tick(6)["AuthorityFailure"], 0)
+        self.tick(6)
+        self.assertEqual(self.diagnostic["AuthorityFailure"], 0)
 
     def test_repeated_reservation_in_same_environment_and_late_runs_do_not_add_samples(self):
         self.tick(1)
@@ -113,5 +136,7 @@ class HandlerTest(unittest.TestCase):
         self.request.assert_called_once_with(HOST)
 
     def test_drill_only_writes_logs(self):
+        self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
         with patch.dict(os.environ, MODE="DRILL"):
             self.assertNotIn("_aws", self.tick(1))
+            self.assertNotIn("_aws", self.diagnostic)
