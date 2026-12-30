@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Chalkak"
 include(":app")
+include(":baselineprofile")

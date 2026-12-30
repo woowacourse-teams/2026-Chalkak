@@ -10,6 +10,7 @@ plugins {
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.baselineprofile)
 }
 
 fun Properties.requiredProperty(name: String): String = getProperty(name)
@@ -52,6 +53,7 @@ android {
         versionName = "1.2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["ANALYTICS_COLLECTION_ENABLED"] = "true"
         buildConfigField("boolean", "ENABLE_PLAY_APP_UPDATES", "true")
         buildConfigField(
             "String",
@@ -118,6 +120,25 @@ android {
             // 로컬 확인용 release라 크래시를 수집하지 않는다(release 값을 덮어쓴다).
             manifestPlaceholders["CRASHLYTICS_COLLECTION_ENABLED"] = "false"
         }
+        // baselineprofile 플러그인이 쓰는 빌드 타입. 이름은 플러그인이 정한 것이라 바꾸지 않는다.
+        // 직접 선언하지 않으면 release를 그대로 복사해 측정 실행이 운영 통계에 섞인다.
+        listOf("nonMinifiedRelease", "benchmarkRelease").forEach { name ->
+            create(name) {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+                // 운영 서명 키가 없는 팀원도 돌릴 수 있게 디버그 키로 서명한다.
+                signingConfig = signingConfigs.getByName("debug")
+                buildConfigField("boolean", "ENABLE_PLAY_APP_UPDATES", "false")
+                manifestPlaceholders["CRASHLYTICS_COLLECTION_ENABLED"] = "false"
+                manifestPlaceholders["ANALYTICS_COLLECTION_ENABLED"] = "false"
+            }
+        }
+        // 프로필에는 난독화 전 이름이 필요하다. 플러그인은 isMinifyEnabled만 끄므로 optimization을 직접 끈다.
+        getByName("nonMinifiedRelease") {
+            optimization {
+                enable = false
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -140,6 +161,18 @@ android {
             }
         }
     }
+}
+
+// 프로필 생성·측정은 release로만 한다. localRelease에서 파생되는 변형은 만들지 않는다.
+androidComponents {
+    beforeVariants { variant ->
+        if (variant.buildType in setOf("nonMinifiedLocalRelease", "benchmarkLocalRelease")) variant.enable = false
+    }
+}
+
+baselineProfile {
+    // 만든 프로필을 저장소에 넣고 release·localRelease가 함께 쓴다. 만드는 법은 docs/architecture/baseline-profile.md 참고.
+    mergeIntoMain = true
 }
 
 // Preview 스냅샷: @Preview를 찾아 스크린샷 테스트를 만든다.
@@ -176,6 +209,7 @@ afterEvaluate {
 }
 
 dependencies {
+    baselineProfile(project(":baselineprofile"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(platform(libs.firebase.bom))
     implementation(libs.androidx.activity.compose)
@@ -192,6 +226,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
