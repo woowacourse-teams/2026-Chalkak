@@ -39,13 +39,13 @@ class HandlerTest(unittest.TestCase):
         # 한 실행에서 재검사와 DNS 비교까지 하더라도 JSON은 한 줄이어야 한다.
         return json.loads(output.getvalue())
 
-    def test_first_success_skips_retry_and_dns_outside_the_five_minute_check(self):
+    def test_success_checks_both_authorities_without_retry_or_public_dns(self):
         entry = self.tick(1)
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
         self.assertEqual(entry["Site"], "seoul")
         self.request.assert_called_once_with(HOST)
         self.wait.assert_not_called()
-        self.dns.assert_not_called()
+        self.dns.assert_called_once_with(HOST, ("192.0.2.2", "192.0.2.3"), (), include_public=False)
 
     def test_retry_success_is_a_failed_sample_without_an_alarm(self):
         self.request.side_effect = [FAILED, OK]
@@ -97,14 +97,13 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(entry["report"]["diagnostic_error"], "EOFError")
         self.assertNotIn("AuthorityFailure", entry)
 
-    def test_periodic_dns_warning_does_not_change_api_success(self):
+    def test_dns_warning_preserves_api_success_and_can_clear_next_minute(self):
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
         entry = self.tick(5)
         self.assertEqual(entry["AuthorityFailure"], 1)
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
-        self.assertNotIn("AuthorityFailure", self.tick(6))
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "OK"}}}
-        self.assertEqual(self.tick(10)["AuthorityFailure"], 0)
+        self.assertEqual(self.tick(6)["AuthorityFailure"], 0)
 
     def test_repeated_reservation_in_same_environment_and_late_runs_do_not_add_samples(self):
         self.tick(1)

@@ -172,7 +172,7 @@ Resources:
       OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
   # ④ 캐시 덕분에 API가 열려도 권한 DNS 일부가 실패했으면 따로 경고한다.
-  # 기본 검사 주기가 5분이므로 중간에 표본이 없는 분은 정상 판정의 근거가 되지 않는다.
+  # 매분 점검하되 API가 두 번 실패하거나 DNS 진단 결과가 없으면 별도 DNS 지표를 보내지 않는다.
   AuthorityFailure:
     Type: AWS::CloudWatch::Alarm
     Condition: Live

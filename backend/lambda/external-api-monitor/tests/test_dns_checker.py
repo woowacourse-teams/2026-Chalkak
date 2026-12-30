@@ -4,6 +4,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import dns.exception
 import dns.flags
 import dns.message
 import dns.rcode
@@ -54,6 +55,20 @@ class DnsCheckerTest(unittest.TestCase):
         self.assertEqual(report["dns"]["public"]["1.1.1.1"]["status"], "SERVFAIL")
         self.assertEqual(report["dns"]["authority"][AUTHORITIES[0]]["status"], "REFUSED")
 
+    def test_authority_recovers_after_one_timeout_and_keeps_the_first_result(self):
+        question = dns.message.make_query(HOST, "A")
+        self.query.side_effect = [dns.exception.Timeout(), answer(question)]
+        result = query_a(HOST, AUTHORITIES[0], authoritative=True, expected_ips=EXPECTED)
+        self.assertEqual(result["status"], "OK")
+        self.assertEqual(result["first_status"], "TIMEOUT")
+        self.assertEqual(result["addresses"], list(EXPECTED))
+
+    def test_public_resolver_timeout_is_not_retried(self):
+        self.query.side_effect = TimeoutError()
+        result = query_a(HOST, PUBLIC_RESOLVERS[0], authoritative=False, expected_ips=())
+        self.assertEqual(result["status"], "TIMEOUT")
+        self.query.assert_called_once()
+
     def test_scheduled_check_can_see_partial_failure_even_when_api_succeeds(self):
         def lookup(question, server, timeout):
             if server == AUTHORITIES[0]:
@@ -66,6 +81,8 @@ class DnsCheckerTest(unittest.TestCase):
         self.assertTrue(report["success"])
         self.assertNotIn("public", report["dns"])
         authorities = report["dns"]["authority"]
+        servers = [call.args[1] for call in self.query.call_args_list]
+        self.assertCountEqual(servers, [AUTHORITIES[0], AUTHORITIES[0], AUTHORITIES[1]])
         self.assertEqual(authorities[AUTHORITIES[0]]["status"], "TIMEOUT")
         self.assertEqual(authorities[AUTHORITIES[1]]["status"], "OK")
 

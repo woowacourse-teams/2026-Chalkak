@@ -13,7 +13,19 @@ DNS_TIMEOUT_SECONDS = 2
 
 
 def query_a(host: str, server: str, *, authoritative: bool, expected_ips: tuple[str, ...]) -> dict:
-    """한 서버에 IPv4 주소(A)를 묻는다. DNS 서버 자체는 IP로 지정한다."""
+    """권한 DNS가 시간 안에 답하지 않은 경우에만 같은 서버에 한 번 더 묻는다."""
+    first = _query_a_once(host, server, authoritative, expected_ips)
+    # 공용 DNS는 원인 비교용이다. REFUSED처럼 서버가 명확히 답한 경우도 재시도하지 않는다.
+    if not authoritative or first["status"] != "TIMEOUT":
+        return first
+
+    # 응답 한 번이 유실됐을 수 있으므로 다음 정기 점검까지 기다리지 않고 바로 확인한다.
+    # 경보는 최종 status로 판단하고, 첫 시간 초과는 로그에서 확인할 수 있게 남긴다.
+    retry = _query_a_once(host, server, authoritative, expected_ips)
+    return {**retry, "first_status": first["status"]}
+
+
+def _query_a_once(host: str, server: str, authoritative: bool, expected_ips: tuple[str, ...]) -> dict:
     # 공용 DNS에는 대신 찾아 달라고 요청한다. 권한 DNS에는 직접 관리하는 답만 묻는다.
     flags = 0 if authoritative else dns.flags.RD
     question = dns.message.make_query(host, "A", flags=flags)

@@ -33,11 +33,11 @@ def lambda_handler(event, context):
         return "DUPLICATE"
 
     # ② 첫 요청이 실패한 분에만 5초 뒤 한 번 더 검사한다. 재검사 자체는 새 표본이 아니다.
-    # 10:00, 10:05 등에는 캐시가 DNS 장애를 가리고 있는지도 확인한다.
+    # 캐시된 IP로 API가 열려도 권한 DNS는 응답하지 않을 수 있어 매분 각 서버에 직접 묻는다.
     report = inspect_api(
         os.environ["HOST"],
         retry_on_failure=True,
-        check_dns=minute % 5 == 0,
+        check_dns=True,
         authorities=addresses(os.environ["AUTHORITIES"]),
         expected_ips=addresses(os.environ["EXPECTED_IPS"]),
         origin_ip=str(ip_address(os.environ["ORIGIN_IP"])),
