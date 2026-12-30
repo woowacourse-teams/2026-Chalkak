@@ -1,0 +1,284 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Chalkak regional API probe, CloudWatch alarms and dashboard
+
+# 검사 지점마다 해당 Lambda와 같은 리전에 배포한다. Site는 metrics.py가 출력하는 이름과 같아야 한다.
+Parameters:
+  Site:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9_-]{1,64}'
+    Description: Site value in the external API check log
+  AlarmTopicArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '(^$|^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:chalkak-(dev|prod)-alarms$)'
+    Description: Regional SNS topic for alarms and state changes
+
+  # 검사 Lambda와 같은 리전에 올린 ZIP을 사용한다.
+  CodeBucket:
+    Type: String
+  CodeKey:
+    Type: String
+    AllowedPattern: '.+\.zip'
+  Host:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9.-]+'
+  OriginIp:
+    Type: String
+    MinLength: 1
+  Authorities:
+    Type: CommaDelimitedList
+    AllowedPattern: '[0-9a-fA-F.:]+'
+  ExpectedIps:
+    Type: String
+    Default: ''
+    Description: Optional comma-separated public IPv4 addresses
+  Mode:
+    Type: String
+    Default: DRILL
+    AllowedValues: [DRILL, LIVE]
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [DISABLED, ENABLED]
+
+Rules:
+  # 실제 운영을 시작할 때는 지점별 검사 누락 경보의 수신처도 필요하다.
+  LiveTopic:
+    RuleCondition: !And [!Equals [!Ref Mode, LIVE], !Equals [!Ref ScheduleState, ENABLED]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref AlarmTopicArn, '']]
+        AssertDescription: Set the regional SNS topic before enabling live checks
+
+Conditions:
+  Live: !Equals [!Ref Mode, LIVE]
+  HasTopic: !Not [!Equals [!Ref AlarmTopicArn, '']]
+  Notify: !And [!Condition Live, !Condition HasTopic, !Equals [!Ref ScheduleState, ENABLED]]
+
+Resources:
+  # ① 검사 함수는 로그만 기록한다. SNS 전송 권한이나 별도 상태 저장소가 필요 없다.
+  ProbeLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}'
+      RetentionInDays: 30
+  ProbeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CheckAndRecord
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ProbeLogs.Arn
+
+  Probe:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      Runtime: python3.14
+      Handler: handler.lambda_handler
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey}
+      Role: !GetAtt ProbeRole.Arn
+      Timeout: 45
+      MemorySize: 128
+      LoggingConfig: {LogFormat: Text}
+      Environment:
+        Variables:
+          MODE: !Ref Mode
+          HOST: !Ref Host
+          SITE: !Ref Site
+          ORIGIN_IP: !Ref OriginIp
+          AUTHORITIES: !Join [',', !Ref Authorities]
+          EXPECTED_IPS: !Ref ExpectedIps
+  # 이전 분을 뒤늦게 다시 측정하는 대신 다음 정기 검사를 기다린다.
+  ProbeRetry:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Probe
+      Qualifier: '$LATEST'
+      MaximumEventAgeInSeconds: 60
+      MaximumRetryAttempts: 0
+
+  # ② Scheduler는 이 검사 함수 하나만 호출할 수 있다.
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !GetAtt ScheduleGroup.Arn
+      Policies:
+        - PolicyName: InvokeProbe
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Probe.Arn
+  EveryMinute:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: ProbeRetry
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      ScheduleExpression: 'cron(* * * * ? *)'
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt Probe.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"scheduled_at":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy: {MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60}
+
+  # ③ CloudWatch가 매분 AlarmFailure를 평가한다. 1은 첫 요청과 5초 뒤 재검사가 모두 실패했다는 뜻이다.
+  # 최근 세 구간 중 한 번이라도 1이면 ALARM이다. 1 → 0 → 0 → 0 순서라면 마지막 0에서 OK로 돌아간다.
+  # 평가할 표본이 부족하면 상태를 유지한다. 누락 자체는 아래 MissingChecks가 감시한다.
+  ApiFailure:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Live
+    Properties:
+      AlarmDescription: !Sub '${Site} 외부 API 접속 경보. /aws/lambda/${AWS::StackName} 로그의 report.failed_stage에서 실패 단계를 확인하세요.'
+      Namespace: Chalkak/ExternalApi
+      MetricName: AlarmFailure
+      Dimensions:
+        - Name: Site
+          Value: !Ref Site
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: ignore
+      # 같은 경보가 계속 ALARM이면 다시 보내지 않는다. 상태가 ALARM 또는 OK로 바뀔 때 기존 SNS를 사용한다.
+      ActionsEnabled: !If [Notify, true, false]
+      AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+
+  # ④ 캐시 덕분에 API가 열려도 권한 DNS 일부가 실패했으면 따로 경고한다.
+  # 매분 점검하되 API가 두 번 실패하거나 DNS 진단 결과가 없으면 별도 DNS 지표를 보내지 않는다.
+  AuthorityFailure:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Live
+    Properties:
+      AlarmDescription: !Sub '${Site} 권한 DNS 점검. /aws/lambda/${AWS::StackName} 로그에서 report.dns.authority를 확인하세요.'
+      Namespace: Chalkak/ExternalApi
+      MetricName: AuthorityFailure
+      Dimensions:
+        - Name: Site
+          Value: !Ref Site
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: ignore
+      ActionsEnabled: !If [Notify, true, false]
+      AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+
+  # ⑤ API 실패는 값이 0인 표본 한 건이다. 값 대신 표본 수를 보면 검사기 중단과 구분할 수 있다.
+  # 한 번의 수집 지연으로 경보가 울리지 않도록 1분 구간 세 개를 평가한다.
+  MissingChecks:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Live
+    Properties:
+      AlarmDescription: !Sub '${Site} 외부 검사 기록 누락. 예약 실행, Lambda 오류, 로그 전송을 확인하세요.'
+      Namespace: Chalkak/ExternalApi
+      MetricName: CheckSuccess
+      Dimensions:
+        - Name: Site
+          Value: !Ref Site
+      Statistic: SampleCount
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      ActionsEnabled: !If [Notify, true, false]
+      AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+
+  # 기본 조회 기간은 최근 30일이다. 기간을 바꾸면 아래 숫자도 같은 기간으로 다시 계산한다.
+  # ① 매분 보낸 1과 0을 5분씩 묶어 성공 횟수(Sum)와 유효 검사 횟수(SampleCount)를 가져온다.
+  # ② SUM으로 조회 기간 전체 횟수를 더한다. TIME_SERIES는 합계를 화면에 표시할 수 있게 바꾼다.
+  # ③ 99.9% 목표는 1,000회당 1회까지 실패를 허용한다. FLOOR는 소수점 아래를 버린다.
+  #    예를 들어 43,200회 중 20회 실패하면 가용성은 약 99.954%, 남은 허용 실패는 43 - 20 = 23회다.
+  # ④ 미관측은 5분 구간 수 × 구간당 예정 횟수 - 실제 표본 수다. 기간 양 끝의 불완전한 구간도 포함될 수 있다.
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Condition: Live
+    Properties:
+      DashboardName: !Sub 'Chalkak-ExternalApi-${AWS::Region}-${Site}'
+      DashboardBody: !Sub |
+        {
+          "start": "-P30D",
+          "periodOverride": "inherit",
+          "widgets": [
+            {
+              "type": "text", "x": 0, "y": 0, "width": 24, "height": 3,
+              "properties": {
+                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n기본 기간은 최근 30일입니다. 첫 요청만 집계합니다. **남은 허용 실패가 음수이면 목표 미달**입니다.\n미관측 추정치에는 설치 전 기간과 수집 지연도 포함됩니다. 표본이 없으면 가용성을 표시하지 않습니다."
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 3, "width": 24, "height": 5,
+              "properties": {
+                "title": "조회 기간 전체 · 1분마다 지점당 한 번 검사",
+                "region": "${AWS::Region}", "view": "singleValue", "period": 300,
+                "metrics": [
+                  ["Chalkak/ExternalApi", "CheckSuccess", "Site", "${Site}", {"id":"checks","stat":"SampleCount","visible":false}],
+                  ["Chalkak/ExternalApi", "CheckSuccess", "Site", "${Site}", {"id":"successes","stat":"Sum","visible":false}],
+                  ["Chalkak/ExternalApi", "DurationMs", "Site", "${Site}", {"id":"elapsed","stat":"Sum","visible":false}],
+                  [{"id":"total","expression":"TIME_SERIES(SUM(checks))","visible":false}],
+                  [{"id":"passed","expression":"TIME_SERIES(SUM(successes))","visible":false}],
+                  [{"id":"rate","expression":"100 * passed / total","label":"가용성 (%)"}],
+                  [{"id":"valid","expression":"IF(total > 0, total)","label":"유효 검사 (회)"}],
+                  [{"id":"failed","expression":"IF(total > 0, total - passed)","label":"실패 (회)"}],
+                  [{"id":"budget","expression":"IF(total > 0, FLOOR(total / 1000) - failed)","label":"남은 허용 실패 (회)"}],
+                  [{"id":"latency","expression":"TIME_SERIES(SUM(elapsed)) / total","label":"평균 소요 시간 (ms)"}],
+                  [{"id":"missing","expression":"TIME_SERIES(DATAPOINT_COUNT(TIME_SERIES(1)) * PERIOD(checks) / 60) - total","label":"미관측 추정 (회)"}]
+                ]
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 8, "width": 12, "height": 6,
+              "properties": {
+                "title": "시간별 접속 성공률 (%)", "region": "${AWS::Region}", "period": 3600,
+                "metrics": [
+                  ["Chalkak/ExternalApi", "CheckSuccess", "Site", "${Site}", {"id":"ratio","stat":"Average","visible":false}],
+                  [{"expression":"100 * ratio","label":"성공률 (%)"}]
+                ],
+                "annotations": {"horizontal":[{"label":"목표 99.9%","value":99.9}]}
+              }
+            },
+            {
+              "type": "metric", "x": 12, "y": 8, "width": 12, "height": 6,
+              "properties": {
+                "title": "시간별 검사 소요 시간 (ms)", "region": "${AWS::Region}", "period": 3600,
+                "metrics": [
+                  ["Chalkak/ExternalApi", "DurationMs", "Site", "${Site}", {"stat":"Average","label":"평균"}],
+                  ["Chalkak/ExternalApi", "DurationMs", "Site", "${Site}", {"stat":"Maximum","label":"최대"}]
+                ]
+              }
+            }
+          ]
+        }
