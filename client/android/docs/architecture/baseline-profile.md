@@ -21,7 +21,7 @@ Android 10(API 29) 이상 실기기를 연결하고 잠금을 푼 뒤 잰다. �
 
 ```bash
 baselineprofile/compare/compare.sh build   # 비교할 앱 만들기(폰 필요 없음)
-baselineprofile/compare/compare.sh run     # 재기. 끊기면 다시 실행해 이어서 잰다
+baselineprofile/compare/compare.sh run     # 재기. 끊기면 다시 실행해 이어서 잰다(앱을 다시 만들었으면 새로 잰다)
 ```
 
 | 구성 | 내용 |

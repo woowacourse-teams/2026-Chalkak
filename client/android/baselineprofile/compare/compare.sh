@@ -48,7 +48,12 @@ cool_down() {
 # 묶음 하나: <차례> <종류> <구성> <설치할 앱> <테스트> <횟수>
 block() {
   local dir="$RUN/$1-$2-$3"
-  [ -f "$dir/data.json" ] && { echo "$1 $2 $3: 이미 쟀어요"; return; }
+  # 앱을 다시 만들었으면 예전 결과를 이어 쓰지 않고 새로 잰다.
+  local apks; apks=$(cat "$OUT/apk/$4.apk" "$OUT/apk/test.apk" | shasum -a 256 | cut -d' ' -f1)
+  if [ -f "$dir/data.json" ]; then
+    [ "$(cat "$dir/apks.sha256" 2>/dev/null)" = "$apks" ] && { echo "$1 $2 $3: 이미 쟀어요"; return; }
+    echo "$1 $2 $3: 앱이 바뀌어 다시 재요"
+  fi
   if locked; then echo "폰이 잠겼어요. 풀고 같은 명령을 다시 실행하면 이어서 재요."; exit 3; fi
   cool_down
   rm -rf "$dir" && mkdir -p "$dir"
@@ -60,6 +65,7 @@ block() {
     "$TEST/androidx.test.runner.AndroidJUnitRunner" </dev/null >"$dir/instrument.log" 2>&1 || true
   "$ADB" pull "$DEVICE_OUT/." "$dir/" >/dev/null 2>&1 || true
   if ! grep -q '^OK (' "$dir/instrument.log"; then echo "측정 실패: $dir/instrument.log"; exit 5; fi
+  echo "$apks" >"$dir/apks.sha256"
   mv "$dir"/*benchmarkData.json "$dir/data.json"
 }
 
