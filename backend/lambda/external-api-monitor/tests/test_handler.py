@@ -33,9 +33,12 @@ class HandlerTest(unittest.TestCase):
         self.output = io.StringIO()
         with redirect_stdout(self.output):
             result = handler.lambda_handler({"scheduled_at": scheduled.isoformat()}, Mock(aws_request_id="run-1"))
-        if result != "CHECKED":
+        if result == "STALE":
+            return result
+        if result == "DUPLICATE":
             self.assertEqual(self.output.getvalue(), "")
             return result
+        self.assertEqual(result, "CHECKED")
         # API와 진단 기록을 함께 찾을 수 있어야 하고, 가용성 표본은 API에만 있어야 한다.
         api, self.diagnostic = map(json.loads, self.output.getvalue().splitlines())
         for key in ("Site", "scheduled_minute", "request_id"):
@@ -128,12 +131,32 @@ class HandlerTest(unittest.TestCase):
         self.tick(6)
         self.assertEqual(self.diagnostic["AuthorityFailure"], 0)
 
-    def test_repeated_reservation_in_same_environment_and_late_runs_do_not_add_samples(self):
+    def test_repeated_reservation_in_same_environment_does_not_add_samples(self):
         self.tick(1)
         self.assertEqual(self.tick(1), "DUPLICATE")
-        self.assertEqual(self.tick(2, delay=60), "STALE")
-        self.assertEqual(self.tick(3, delay=-1), "STALE")
         self.request.assert_called_once_with(HOST)
+
+    def test_skipped_schedule_logs_the_reason_without_measuring_availability(self):
+        for delay, reason in [(-1, "EARLY_SCHEDULE"), (-0.001, "EARLY_SCHEDULE"), (60, "LATE_SCHEDULE")]:
+            with self.subTest(delay=delay):
+                self.assertEqual(self.tick(1, delay=delay), "STALE")
+                entry = json.loads(self.output.getvalue())
+                self.assertEqual(entry["kind"], "schedule_skipped")
+                self.assertEqual(entry["reason"], reason)
+                self.assertEqual(entry["delay_seconds"], delay)
+                self.assertEqual(entry["scheduled_at"], "2026-12-29T01:01:00+00:00")
+                self.assertEqual((entry["Site"], entry["mode"], entry["request_id"]), ("seoul", "LIVE", "run-1"))
+                for key in ("_aws", "CheckSuccess", "AlarmFailure", "AuthorityFailure", "DurationMs"):
+                    self.assertNotIn(key, entry)
+        self.request.assert_not_called()
+        self.wait.assert_not_called()
+        self.dns.assert_not_called()
+
+    def test_early_skip_does_not_block_a_valid_run_in_the_same_minute(self):
+        self.assertEqual(self.tick(1, delay=-0.1), "STALE")
+        self.assertEqual(self.tick(1, delay=0)["CheckSuccess"], 1)
+        self.assertEqual(self.tick(2, delay=59.999)["CheckSuccess"], 1)
+        self.assertEqual(self.request.call_count, 2)
 
     def test_drill_only_writes_logs(self):
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}

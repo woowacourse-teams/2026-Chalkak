@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from ipaddress import ip_address
 
 from api_checker import check_with_retry, diagnose
-from metrics import failed_twice, log_check, log_diagnostics
+from metrics import failed_twice, log_check, log_diagnostics, log_skipped_schedule
 
 # 같은 실행 환경에 예약이 두 번 도착하면 지표를 한 번만 남긴다.
 # Lambda가 새로 시작되면 이 값은 사라진다. 장애·복구 판단은 이 변수에 의존하지 않는다.
@@ -24,8 +24,18 @@ def lambda_handler(event, context):
     scheduled = datetime.fromisoformat(event["scheduled_at"])
     if scheduled.tzinfo is None:
         raise ValueError("예약 시각에 시간대가 필요합니다.")
+    request_id = getattr(context, "aws_request_id", None)
+    # 현재 시각에서 예약 시각을 뺀다. 음수면 아직 이르고, 60초 이상이면 다음 검사 시간이다.
     delay = (datetime.now(timezone.utc) - scheduled).total_seconds()
     if not 0 <= delay < 60:
+        # 작은 시계 차이인지 실제로 일찍 호출된 것인지는 이 값만으로 구분할 수 없다.
+        log_skipped_schedule(
+            site=os.environ.get("SITE"),
+            mode=os.environ.get("MODE"),
+            request_id=request_id,
+            scheduled_at=scheduled.isoformat(),
+            delay_seconds=delay,
+        )
         return "STALE"
 
     minute = int(scheduled.timestamp()) // 60
@@ -35,7 +45,6 @@ def lambda_handler(event, context):
     host = os.environ["HOST"]
     site = os.environ["SITE"]
     drill = os.environ["MODE"] == "DRILL"
-    request_id = getattr(context, "aws_request_id", None)
 
     # ② 첫 요청과 필요한 재검사가 끝나면 즉시 기록한다. Lambda가 45초에 강제 종료되면
     # 예외 처리도 실행되지 않으므로 IP 우회 요청이나 DNS 응답을 기다리기 전에 출력한다.

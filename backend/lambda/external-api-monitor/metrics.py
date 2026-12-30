@@ -5,6 +5,19 @@ import json
 NAMESPACE = "Chalkak/ExternalApi"
 
 
+def log_skipped_schedule(*, site, mode, request_id, scheduled_at: str, delay_seconds: float) -> None:
+    # API를 호출하지 않았으므로 성공도 실패도 아니다. _aws와 검사 지표 없이 사유만 남긴다.
+    _write_log({
+        "kind": "schedule_skipped",
+        "Site": site,
+        "mode": mode,
+        "request_id": request_id,
+        "scheduled_at": scheduled_at,
+        "reason": "EARLY_SCHEDULE" if delay_seconds < 0 else "LATE_SCHEDULE",
+        "delay_seconds": delay_seconds,
+    })
+
+
 def log_check(site: str, minute: int, report: dict, *, request_id: str | None = None, drill: bool = False) -> None:
     # 가용성은 첫 요청으로만 계산한다. 재검사도 실패한 경우에만 장애 경보를 울린다.
     values = {
@@ -52,5 +65,9 @@ def _emit(kind, site, minute, request_id, report, values, drill):
                 ],
             }],
         }
+    _write_log(entry)
+
+
+def _write_log(entry: dict) -> None:
     # 강제 종료되면 마지막에 버퍼를 비울 기회가 없다. 로그 한 줄을 쓸 때마다 바로 내보낸다.
     print(json.dumps(entry, ensure_ascii=False, allow_nan=False), flush=True)
