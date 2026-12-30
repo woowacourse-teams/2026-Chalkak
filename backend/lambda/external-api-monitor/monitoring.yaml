@@ -7,6 +7,11 @@ Parameters:
     Type: String
     AllowedPattern: '[a-zA-Z0-9_-]{1,64}'
     Description: Site value in the external API check log
+  MonitoringStartEpoch:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]{9})?$'
+    Description: First scheduled LIVE minute at this site (Unix seconds). Keep this value on updates.
   AlarmTopicArn:
     Type: String
     Default: ''
@@ -42,6 +47,12 @@ Parameters:
     AllowedValues: [DISABLED, ENABLED]
 
 Rules:
+  # 첫 성공 시각을 자동으로 찾으면 시작 직후의 검사 누락을 놓친다. 최초 예약 시각을 한 번만 지정한다.
+  LiveStart:
+    RuleCondition: !Equals [!Ref Mode, LIVE]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref MonitoringStartEpoch, '']]
+        AssertDescription: Set the first scheduled minute in Unix seconds for LIVE mode
   # 실제 운영을 시작할 때는 지점별 검사 누락 경보의 수신처도 필요하다.
   LiveTopic:
     RuleCondition: !And [!Equals [!Ref Mode, LIVE], !Equals [!Ref ScheduleState, ENABLED]]
@@ -222,7 +233,8 @@ Resources:
   # ② SUM으로 조회 기간 전체 횟수를 더한다. TIME_SERIES는 합계를 화면에 표시할 수 있게 바꾼다.
   # ③ 99.9% 목표는 1,000회당 1회까지 실패를 허용한다. FLOOR는 소수점 아래를 버린다.
   #    예를 들어 43,200회 중 20회 실패하면 가용성은 약 99.954%, 남은 허용 실패는 43 - 20 = 23회다.
-  # ④ 미관측은 5분 구간 수 × 구간당 예정 횟수 - 실제 표본 수다. 기간 양 끝의 불완전한 구간도 포함될 수 있다.
+  # ④ 5분 구간이 끝날 때까지 운영한 분 수를 구한다. 시작 전은 0회, 17:22에 시작한 17:20~17:25 구간은 3회다.
+  #    각 구간에서 예정 횟수보다 부족한 검사만 더한다. 다른 구간의 중복 검사가 누락을 상쇄하지 않게 한다.
   Dashboard:
     Type: AWS::CloudWatch::Dashboard
     Condition: Live
@@ -236,7 +248,7 @@ Resources:
             {
               "type": "text", "x": 0, "y": 0, "width": 24, "height": 3,
               "properties": {
-                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n기본 기간은 최근 30일입니다. 첫 요청만 집계합니다. **남은 허용 실패가 음수이면 목표 미달**입니다.\n미관측 추정치에는 설치 전 기간과 수집 지연도 포함됩니다. 표본이 없으면 가용성을 표시하지 않습니다."
+                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n기본 기간은 최근 30일입니다. 첫 요청만 집계합니다. **남은 허용 실패가 음수이면 목표 미달**입니다.\n미관측은 조회 기간 중 운영 시작 이후 기록이 없는 검사 횟수입니다. 5분 단위 집계와 수집 지연으로 실제와 차이가 날 수 있습니다."
               }
             },
             {
@@ -255,7 +267,10 @@ Resources:
                   [{"id":"failed","expression":"IF(total > 0, total - passed)","label":"실패 (회)"}],
                   [{"id":"budget","expression":"IF(total > 0, FLOOR(total / 1000) - failed)","label":"남은 허용 실패 (회)"}],
                   [{"id":"latency","expression":"TIME_SERIES(SUM(elapsed)) / total","label":"평균 소요 시간 (ms)"}],
-                  [{"id":"missing","expression":"TIME_SERIES(DATAPOINT_COUNT(TIME_SERIES(1)) * PERIOD(checks) / 60) - total","label":"미관측 추정 (회)"}]
+                  [{"id":"sinceStart","expression":"FLOOR((EPOCH(checks) + PERIOD(checks) - ${MonitoringStartEpoch}) / 60)","visible":false}],
+                  [{"id":"expected","expression":"IF(sinceStart > 0, IF(sinceStart < PERIOD(checks) / 60, sinceStart, PERIOD(checks) / 60), 0)","visible":false}],
+                  [{"id":"gap","expression":"expected - FILL(checks, 0)","visible":false}],
+                  [{"id":"missing","expression":"TIME_SERIES(SUM(IF(gap > 0, gap, 0)))","label":"미관측 추정 (회)"}]
                 ]
               }
             },
