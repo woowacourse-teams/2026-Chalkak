@@ -20,24 +20,19 @@ Gradle이 Android 14 에뮬레이터를 받아 띄우고 끝나면 끈다. 연�
 Android 10(API 29) 이상 실기기를 연결하고 잠금을 푼 뒤 잰다. 에뮬레이터 숫자는 쓰지 않는다.
 
 ```bash
-baselineprofile/compare/compare.sh build   # 비교할 앱 만들기(폰 필요 없음)
-baselineprofile/compare/compare.sh run     # 재기. 끊기면 다시 실행해 이어서 잰다(앱을 다시 만들었으면 새로 잰다)
+./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.stonefive.chalkak.baselineprofile.BaselineProfileBenchmark
 ```
 
-| 구성 | 내용 |
-|---|---|
-| A | 프로필 없음(참고용) |
-| B | 라이브러리에 든 프로필만. 우리 프로필을 넣기 전의 출시 앱과 같다(기준) |
-| C | B + 우리가 만든 프로필(홈·전시·설정) |
-
-- 구성마다 시작을 10번씩 세 차례, 차례마다 순서를 바꿔 잰다. 스크롤은 B와 C만 6번씩 세 차례 잰다.
-- 스플래시는 버전 확인과 홈 데이터를 기다린다(`MainActivity`). 서버 응답 시간이 섞이지 않게 `StartupTrace.kt`가 남긴 대기 구간에서 메인 스레드가 쉰 시간만 전체 시간에서 빼고 비교한다(`SplashIdleMetric`). 대기 중에도 화면을 만드는 일이 섞여 있어 구간 전체를 빼지 않는다.
-- 채택 기준: B보다 중앙값이 5% 이상 빨라지고, 95% 구간이 0보다 크고, 세 차례 모두 빨라야 한다.
-- 결과와 Perfetto 기록은 `baselineprofile/build/compare/results/`에 남는다.
+- 결과와 Perfetto 기록은 `baselineprofile/build/outputs/connected_android_test_additional_output/`에 남는다.
+- `WithoutProfile`은 라이브러리 프로필까지 없는 상태다. 지금 출시 앱과 비교하려면 `baseline-prof.txt`를 잠시 치운 앱과 넣은 앱을 각각 `WithProfile`로 잰다.
+- 발열과 서버 상태가 한쪽에 몰리지 않게, 비교할 앱을 10번씩 번갈아 여러 차례 잰다.
+- 스플래시는 버전 확인과 홈 데이터를 기다린다(`MainActivity`). 서버 응답 시간이 섞이지 않게 전체 시간(`timeToInitialDisplayMs`)에서 메인 스레드가 쉰 시간(`splashIdleMs`)을 빼고 비교한다.
 
 ### 2026-12-30 결과
 
-Galaxy S10 5G(SM-G977N, Android 12), 비로그인, 같은 Wi-Fi. 구성마다 시작 30번, 스크롤 18번.
+Galaxy S10 5G(SM-G977N, Android 12), 비로그인, 같은 Wi-Fi. 구성마다 시작을 10번씩 세 차례(총 30번), 차례마다 순서를 바꿔 쟀다. 스크롤은 B와 C만 18번.
+채택 기준은 재기 전에 정했다: B보다 중앙값 5% 이상 단축, 95% 구간이 0보다 큼, 세 차례 모두 단축.
 
 | 구성 | 앱이 쓴 시간 (중앙값) | 첫 화면까지 (중앙값) | B보다 빠른 정도 (95% 구간) |
 |---|---|---|---|

@@ -9,7 +9,6 @@ import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.TraceSectionMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +39,7 @@ class BaselineProfileBenchmark {
             metrics = listOf(StartupTimingMetric(), SplashIdleMetric()) + startupSections,
             compilationMode = compilationMode,
             startupMode = StartupMode.COLD,
-            iterations = iterations(default = STARTUP_ITERATIONS),
+            iterations = STARTUP_ITERATIONS,
             setupBlock = {
                 if (!enteredAsGuest) {
                     enterHomeAsGuest()
@@ -57,7 +56,7 @@ class BaselineProfileBenchmark {
         packageName = TARGET_PACKAGE,
         metrics = listOf(FrameTimingMetric()),
         compilationMode = compilationMode,
-        iterations = iterations(default = SCROLL_ITERATIONS),
+        iterations = SCROLL_ITERATIONS,
         setupBlock = {
             // JIT로 이미 컴파일된 코드가 다음 회차에 남지 않게 매번 새 프로세스에서 시작한다.
             killProcess()
@@ -68,12 +67,6 @@ class BaselineProfileBenchmark {
     ) {
         scrollDownAndUp()
     }
-
-    // compare.sh가 여러 묶음으로 나눠 돌릴 때 묶음당 횟수를 정한다.
-    private fun iterations(default: Int): Int = InstrumentationRegistry
-        .getArguments()
-        .getString("chalkak.iterations")
-        ?.toInt() ?: default
 
     private companion object {
         // 앱의 StartupSection과 이름이 같아야 한다.
