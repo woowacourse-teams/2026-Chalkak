@@ -162,21 +162,20 @@ def inspect_api(
     if not dns_failed and not check_dns:
         return report
 
-    # curl --resolve와 같은 비교다. 성공해도 원래 도메인 조회 실패를 덮어쓰지 않는다.
-    if dns_failed and origin_ip:
-        report["origin"] = check_api(host, origin_ip=origin_ip).to_dict()
-
-    # 일반 API 검사는 표준 라이브러리만으로 실행된다. DNS 진단 의존성이 없어도
-    # 처음 관측한 실패는 반드시 남겨야 한다.
+    # 여기부터는 원인 조사다. 진단이 중단돼도 첫 요청과 재검사 결과는 지표로 남긴다.
     try:
-        from dns_checker import compare_dns
-    except ModuleNotFoundError as error:
-        if error.name != "dns":
-            raise
-        report["diagnostic_error"] = "dnspython 미설치. requirements.txt를 설치하세요."
-        return report
+        # curl --resolve처럼 접속 IP만 바꾸고 원래 도메인으로 인증서를 검증한다.
+        if dns_failed and origin_ip:
+            report["origin"] = check_api(host, origin_ip=origin_ip).to_dict()
 
-    report["dns"] = compare_dns(host, authorities, expected_ips, include_public=dns_failed)
+        from dns_checker import compare_dns
+
+        report["dns"] = compare_dns(host, authorities, expected_ips, include_public=dns_failed)
+    except Exception as error:
+        # 진단 불가를 DNS 정상이나 장애로 단정하지 않는다. 예외 원문 대신 종류만 기록한다.
+        report["diagnostic_error"] = type(error).__name__
+        if isinstance(error, ModuleNotFoundError) and error.name == "dns":
+            report["diagnostic_error"] = "dnspython 미설치. requirements.txt를 설치하세요."
     return report
 
 

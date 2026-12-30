@@ -79,6 +79,24 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(entry["AlarmFailure"], 1)
         self.assertNotIn("AuthorityFailure", entry)
 
+    def test_dns_diagnostic_exception_preserves_failed_sample_and_alarm(self):
+        failure = CheckResult(OK.checked_at, 10, None, "DNS", "DNS")
+        self.request.side_effect = [failure, failure, OK]
+        self.dns.side_effect = RuntimeError("diagnostic failed")
+        entry = self.tick(1)
+        self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (0, 1))
+        self.assertEqual(entry["report"]["retry"]["failed_stage"], "DNS")
+        self.assertTrue(entry["report"]["origin"]["success"])
+        self.assertEqual(entry["report"]["diagnostic_error"], "RuntimeError")
+        self.assertIn("_aws", entry)
+
+    def test_periodic_diagnostic_exception_does_not_invent_a_dns_result(self):
+        self.dns.side_effect = EOFError()
+        entry = self.tick(5)
+        self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
+        self.assertEqual(entry["report"]["diagnostic_error"], "EOFError")
+        self.assertNotIn("AuthorityFailure", entry)
+
     def test_periodic_dns_warning_does_not_change_api_success(self):
         self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
         entry = self.tick(5)

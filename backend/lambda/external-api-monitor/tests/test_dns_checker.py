@@ -107,3 +107,15 @@ class DnsCheckerTest(unittest.TestCase):
         results = compare_dns(HOST, (), EXPECTED, include_public=True)
         self.assertEqual(results["public"][PUBLIC_RESOLVERS[0]]["status"], "QUERY_ERROR")
         self.assertEqual(results["public"][PUBLIC_RESOLVERS[1]]["addresses"], list(EXPECTED))
+
+    def test_early_tcp_close_preserves_the_other_authority_answer(self):
+        def lookup(question, server, timeout):
+            if server == AUTHORITIES[0]:
+                raise EOFError()
+            return answer(question)
+
+        self.query.side_effect = lookup
+        results = compare_dns(HOST, AUTHORITIES, EXPECTED, include_public=False)["authority"]
+        self.assertEqual(results[AUTHORITIES[0]]["status"], "QUERY_ERROR")
+        self.assertEqual(results[AUTHORITIES[0]]["error"], "EOFError")
+        self.assertEqual(results[AUTHORITIES[1]]["status"], "OK")

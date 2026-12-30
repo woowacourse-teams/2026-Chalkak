@@ -21,8 +21,9 @@ def query_a(host: str, server: str, *, authoritative: bool, expected_ips: tuple[
         answer, _ = dns.query.udp_with_fallback(question, server, timeout=DNS_TIMEOUT_SECONDS)
     except (dns.exception.Timeout, TimeoutError):
         return {"status": "TIMEOUT"}
-    except (dns.exception.DNSException, OSError):
-        return {"status": "QUERY_ERROR"}
+    except (dns.exception.DNSException, OSError, EOFError) as error:
+        # TCP로 다시 묻다가 연결이 끊겨도 이 서버의 오류만 남기고 다른 서버의 답은 살린다.
+        return {"status": "QUERY_ERROR", "error": type(error).__name__}
 
     # REFUSED나 SERVFAIL도 서버가 보낸 응답이다. 무응답과 구별해 원문 코드를 보존한다.
     if answer.rcode() != dns.rcode.NOERROR:
