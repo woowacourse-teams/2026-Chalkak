@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from ipaddress import ip_address
 
 from api_checker import check_with_retry, diagnose
-from metrics import failed_twice, log_check, log_diagnostics, log_skipped_schedule
+from metrics import log_check, log_diagnostics, log_skipped_schedule
 
 # 같은 실행 환경에 예약이 두 번 도착하면 지표를 한 번만 남긴다.
 # Lambda가 새로 시작되면 이 값은 사라진다. 장애·복구 판단은 이 변수에 의존하지 않는다.
@@ -54,15 +54,16 @@ def lambda_handler(event, context):
 
     # ③ 캐시로 API가 열릴 수 있어 권한 DNS는 매분 확인한다. 첫 요청에서 주소를 찾지
     # 못했을 때만 IP 직접 요청과 공용 DNS 비교도 한다. 결과는 같은 실행 ID로 따로 남긴다.
+    authorities = addresses(os.environ["AUTHORITIES"])
     diagnostics = diagnose(
         host,
         dns_failed=report["failed_stage"] == "DNS",
-        authorities=addresses(os.environ["AUTHORITIES"]),
+        authorities=authorities,
         expected_ips=addresses(os.environ["EXPECTED_IPS"]),
         origin_ip=str(ip_address(os.environ["ORIGIN_IP"])),
     )
 
     log_diagnostics(
-        site, minute, diagnostics, api_failed=failed_twice(report), request_id=request_id, drill=drill,
+        site, minute, diagnostics, authorities=authorities, request_id=request_id, drill=drill,
     )
     return "CHECKED"

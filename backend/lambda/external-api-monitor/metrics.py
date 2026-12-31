@@ -1,6 +1,7 @@
 """CloudWatch가 API 검사와 추가 진단 로그에서 서로 다른 지표를 읽도록 한다."""
 
 import json
+from datetime import datetime, timezone
 
 NAMESPACE = "Chalkak/ExternalApi"
 
@@ -32,13 +33,17 @@ def failed_twice(report: dict) -> bool:
     return not report["success"] and not report["retry"]["success"]
 
 
-def log_diagnostics(site: str, minute: int, report: dict, *, api_failed: bool,
+def log_diagnostics(site: str, minute: int, report: dict, *, authorities: tuple[str, ...],
                     request_id: str | None, drill: bool) -> None:
-    # API 장애와 중복으로 알리지 않는다. 진단 결과가 없을 때도 정상 신호를 만들지 않는다.
+    # 권한 DNS가 복구돼도 캐시 때문에 API 접속은 실패할 수 있다. 두 경보는 따로 판단한다.
     authority = report.get("dns", {}).get("authority", {})
+    statuses = [authority.get(server, {}).get("status") for server in authorities]
     values = {}
-    if authority and not api_failed:
-        values["AuthorityFailure"] = int(any(result["status"] != "OK" for result in authority.values()))
+    # 한 곳이라도 오류면 경고한다. 일부만 정상이고 나머지가 누락됐다면 로그만 남긴다.
+    if any(status and status != "OK" for status in statuses):
+        values["AuthorityFailure"] = 1
+    elif statuses and all(status == "OK" for status in statuses):
+        values["AuthorityFailure"] = 0
     _emit("dns", site, minute, request_id, report, values, drill)
 
 
@@ -48,6 +53,8 @@ def _emit(kind, site, minute, request_id, report, values, drill):
         "kind": f"{kind}_drill" if drill else f"{kind}_check",
         "Site": site,
         "scheduled_minute": minute,
+        # 지표는 예약된 분에 집계한다. 알림 지연을 잴 때는 실제 출력 직전 시각을 쓴다.
+        "emitted_at": datetime.now(timezone.utc).isoformat(),
         "request_id": request_id,
         "report": report,
         **values,

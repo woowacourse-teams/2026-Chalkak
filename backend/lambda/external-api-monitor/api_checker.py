@@ -179,6 +179,8 @@ def diagnose(host: str, *, dns_failed: bool, origin_ip: str | None,
 
         from dns_checker import compare_dns
 
+        # IP 직접 요청에 걸린 시간과 권한 DNS 조회 시간을 구분한다.
+        report["dns_started_at"] = datetime.now(timezone.utc).isoformat()
         report["dns"] = compare_dns(host, authorities, expected_ips, include_public=dns_failed)
     except Exception as error:
         # 진단 불가를 DNS 정상이나 장애로 단정하지 않는다. 예외 원문 대신 종류만 기록한다.

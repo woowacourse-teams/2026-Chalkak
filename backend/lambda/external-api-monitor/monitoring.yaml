@@ -7,6 +7,11 @@ Parameters:
     Type: String
     AllowedPattern: '[a-zA-Z0-9_-]{1,64}'
     Description: Site value in the external API check log
+  MonitoringStartEpoch:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]{9})?$'
+    Description: First scheduled LIVE minute at this site (Unix seconds). Keep this value on updates.
   AlarmTopicArn:
     Type: String
     Default: ''
@@ -42,6 +47,12 @@ Parameters:
     AllowedValues: [DISABLED, ENABLED]
 
 Rules:
+  # 첫 성공 시각을 자동으로 찾으면 시작 직후의 검사 누락을 놓친다. 최초 예약 시각을 한 번만 지정한다.
+  LiveStart:
+    RuleCondition: !Equals [!Ref Mode, LIVE]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref MonitoringStartEpoch, '']]
+        AssertDescription: Set the first scheduled minute in Unix seconds for LIVE mode
   # 실제 운영을 시작할 때는 지점별 검사 누락 경보의 수신처도 필요하다.
   LiveTopic:
     RuleCondition: !And [!Equals [!Ref Mode, LIVE], !Equals [!Ref ScheduleState, ENABLED]]
@@ -171,13 +182,17 @@ Resources:
       AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
       OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
-  # ④ 캐시 덕분에 API가 열려도 권한 DNS 일부가 실패했으면 따로 경고한다.
-  # 매분 점검하되 API가 두 번 실패하거나 DNS 진단 결과가 없으면 별도 DNS 지표를 보내지 않는다.
+  # ④ 권한 DNS는 API와 따로 평가한다. 캐시 때문에 한쪽만 먼저 회복될 수 있다.
+  # 매분 한 곳이라도 오류면 1, 모든 권한 서버가 정상이면 0이다. 판단할 수 없으면 값을 보내지 않는다.
+  # 실패와 정상이 번갈아 나올 때마다 복구 알림이 발송되지 않도록 최근 세 구간을 본다.
   AuthorityFailure:
     Type: AWS::CloudWatch::Alarm
     Condition: Live
     Properties:
-      AlarmDescription: !Sub '${Site} 권한 DNS 점검. /aws/lambda/${AWS::StackName} 로그에서 report.dns.authority를 확인하세요.'
+      AlarmDescription: !Sub >-
+        ${Site} 권한 DNS 점검. ALARM은 이 지점에서 권한 DNS 조회에 실패했거나 예상과 다른 답을 받았다는 뜻입니다.
+        검사 지점의 네트워크도 확인하세요. OK는 권한 DNS 점검만 정상이라는 뜻입니다.
+        API 접속 상태는 별도 경보를, 서버별 응답은 /aws/lambda/${AWS::StackName} 로그의 report.dns.authority를 확인하세요.
       Namespace: Chalkak/ExternalApi
       MetricName: AuthorityFailure
       Dimensions:
@@ -185,10 +200,13 @@ Resources:
           Value: !Ref Site
       Statistic: Maximum
       Period: 60
-      EvaluationPeriods: 1
+      # 최근 1분 구간 3개 중 1개만 실패해도 경보를 켠다. 실패를 3번 기다리지 않는다.
+      EvaluationPeriods: 3
       DatapointsToAlarm: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       Threshold: 1
+      # 매분 결과가 있다면 1 → 0 → 1 → 0 → 0 → 0 중 마지막 0에서만 경보가 풀린다.
+      # 결과가 빠지면 이전 표본을 쓸 수 있다. 평가할 표본이 부족하면 기존 상태를 유지한다.
       TreatMissingData: ignore
       ActionsEnabled: !If [Notify, true, false]
       AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
@@ -222,7 +240,12 @@ Resources:
   # ② SUM으로 조회 기간 전체 횟수를 더한다. TIME_SERIES는 합계를 화면에 표시할 수 있게 바꾼다.
   # ③ 99.9% 목표는 1,000회당 1회까지 실패를 허용한다. FLOOR는 소수점 아래를 버린다.
   #    예를 들어 43,200회 중 20회 실패하면 가용성은 약 99.954%, 남은 허용 실패는 43 - 20 = 23회다.
-  # ④ 미관측은 5분 구간 수 × 구간당 예정 횟수 - 실제 표본 수다. 기간 양 끝의 불완전한 구간도 포함될 수 있다.
+  # ④ 미관측 계산에만 빈 구간을 0회로 채운다. 가용성은 기록된 검사만 사용한다.
+  #    17:22에 시작했다면 17:20~17:25 구간은 3회, 다음 구간은 5회가 기준이다.
+  #    구간별 부족분만 더해 다른 구간의 중복 검사가 누락을 상쇄하지 않게 한다.
+  # ⑤ 30일 전체를 조회할 수 있는 최소 단위는 5분이다. 집계 중인 구간은 제외한다(liveData: false).
+  # ⑥ 관측률 = (예정 횟수 - 미관측 추정 횟수) / 예정 횟수. 시작 전에는 표시하지 않는다.
+  #    10회 중 5회만 검사해 모두 성공했다면 가용성은 100%, 관측률은 50%다.
   Dashboard:
     Type: AWS::CloudWatch::Dashboard
     Condition: Live
@@ -236,14 +259,14 @@ Resources:
             {
               "type": "text", "x": 0, "y": 0, "width": 24, "height": 3,
               "properties": {
-                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n기본 기간은 최근 30일입니다. 첫 요청만 집계합니다. **남은 허용 실패가 음수이면 목표 미달**입니다.\n미관측 추정치에는 설치 전 기간과 수집 지연도 포함됩니다. 표본이 없으면 가용성을 표시하지 않습니다."
+                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n최근 30일 기준입니다. **가용성**은 기록된 첫 요청의 성공률이고 **관측률**은 예정된 검사 중 기록이 남은 비율입니다.\n완료된 5분 구간만 집계합니다. 계획된 중지도 미관측에 포함합니다. 남은 허용 실패가 음수이면 목표 미달입니다."
               }
             },
             {
               "type": "metric", "x": 0, "y": 3, "width": 24, "height": 5,
               "properties": {
                 "title": "조회 기간 전체 · 1분마다 지점당 한 번 검사",
-                "region": "${AWS::Region}", "view": "singleValue", "period": 300,
+                "region": "${AWS::Region}", "view": "singleValue", "period": 300, "liveData": false,
                 "metrics": [
                   ["Chalkak/ExternalApi", "CheckSuccess", "Site", "${Site}", {"id":"checks","stat":"SampleCount","visible":false}],
                   ["Chalkak/ExternalApi", "CheckSuccess", "Site", "${Site}", {"id":"successes","stat":"Sum","visible":false}],
@@ -251,11 +274,17 @@ Resources:
                   [{"id":"total","expression":"TIME_SERIES(SUM(checks))","visible":false}],
                   [{"id":"passed","expression":"TIME_SERIES(SUM(successes))","visible":false}],
                   [{"id":"rate","expression":"100 * passed / total","label":"가용성 (%)"}],
+                  [{"id":"coverage","expression":"IF(planned > 0, 100 * (planned - missing) / planned)","label":"관측률 추정 (%)"}],
                   [{"id":"valid","expression":"IF(total > 0, total)","label":"유효 검사 (회)"}],
                   [{"id":"failed","expression":"IF(total > 0, total - passed)","label":"실패 (회)"}],
                   [{"id":"budget","expression":"IF(total > 0, FLOOR(total / 1000) - failed)","label":"남은 허용 실패 (회)"}],
                   [{"id":"latency","expression":"TIME_SERIES(SUM(elapsed)) / total","label":"평균 소요 시간 (ms)"}],
-                  [{"id":"missing","expression":"TIME_SERIES(DATAPOINT_COUNT(TIME_SERIES(1)) * PERIOD(checks) / 60) - total","label":"미관측 추정 (회)"}]
+                  [{"id":"filled","expression":"FILL(checks, 0)","visible":false}],
+                  [{"id":"sinceStart","expression":"FLOOR((EPOCH(filled) + PERIOD(checks) - ${MonitoringStartEpoch}) / 60)","visible":false}],
+                  [{"id":"expected","expression":"IF(sinceStart > 0, IF(sinceStart < PERIOD(checks) / 60, sinceStart, PERIOD(checks) / 60), 0)","visible":false}],
+                  [{"id":"planned","expression":"TIME_SERIES(SUM(expected))","visible":false}],
+                  [{"id":"gap","expression":"expected - filled","visible":false}],
+                  [{"id":"missing","expression":"TIME_SERIES(SUM(IF(gap > 0, gap, 0)))","label":"미관측 추정 (회)"}]
                 ]
               }
             },
