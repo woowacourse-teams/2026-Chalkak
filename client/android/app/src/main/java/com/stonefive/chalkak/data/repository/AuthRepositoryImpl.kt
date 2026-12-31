@@ -3,6 +3,7 @@ package com.stonefive.chalkak.data.repository
 import com.stonefive.chalkak.data.local.auth.LocalSession
 import com.stonefive.chalkak.data.local.auth.SessionCredentials
 import com.stonefive.chalkak.data.local.auth.SessionStore
+import com.stonefive.chalkak.data.local.auth.userIdOrNull
 import com.stonefive.chalkak.data.remote.ApiError
 import com.stonefive.chalkak.data.remote.ApiResult
 import com.stonefive.chalkak.data.remote.auth.AuthDataSource
@@ -10,6 +11,8 @@ import com.stonefive.chalkak.data.remote.auth.model.response.SocialLoginResponse
 import com.stonefive.chalkak.data.remote.plusExpiresInSaturating
 import com.stonefive.chalkak.data.remote.signature.SignatureUploadResult
 import com.stonefive.chalkak.data.remote.signature.SignatureUploader
+import com.stonefive.chalkak.data.upload.PhotoUploadCanceller
+import com.stonefive.chalkak.data.upload.cancelAllOrIgnore
 import com.stonefive.chalkak.domain.model.SocialAuthFailure
 import com.stonefive.chalkak.domain.model.SocialLoginProvider
 import com.stonefive.chalkak.domain.model.SocialLoginResult
@@ -27,6 +30,7 @@ class AuthRepositoryImpl(
     private val sessionStore: SessionStore,
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
     private val currentEpochSeconds: () -> Long = { Instant.now().epochSecond },
+    private val uploadCanceller: PhotoUploadCanceller? = null,
 ) : AuthRepository {
     private var pendingLogin: PendingSocialLogin? = null
 
@@ -91,7 +95,10 @@ class AuthRepositoryImpl(
 
     override suspend fun logout() {
         pendingLogin = null
-        val refreshToken = (sessionStore.session.value as? LocalSession.Authenticated)
+        val session = sessionStore.session.value
+        // 서버 로그아웃을 기다리는 사이 로그인 만료로 끝나 실패로 남지 않게 먼저 취소한다.
+        session.userIdOrNull()?.let { uploadCanceller?.cancelAllOrIgnore(it) }
+        val refreshToken = (session as? LocalSession.Authenticated)
             ?.credentials
             ?.refreshToken
         if (refreshToken != null) {

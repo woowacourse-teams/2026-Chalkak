@@ -1,10 +1,12 @@
 package com.stonefive.chalkak.feature.home
 
 import com.stonefive.chalkak.MainDispatcherRule
+import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AiReview
 import com.stonefive.chalkak.domain.model.AuthorPostsPage
 import com.stonefive.chalkak.domain.model.Banner
 import com.stonefive.chalkak.domain.model.BannerPage
+import com.stonefive.chalkak.domain.model.FailedPhotoUpload
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeLike
 import com.stonefive.chalkak.domain.model.HomeQuery
@@ -16,6 +18,9 @@ import com.stonefive.chalkak.domain.model.NotificationPage
 import com.stonefive.chalkak.domain.model.NotificationPushSettings
 import com.stonefive.chalkak.domain.model.NotificationPushSettingsUpdate
 import com.stonefive.chalkak.domain.model.NotificationResult
+import com.stonefive.chalkak.domain.model.PendingPhotoUpload
+import com.stonefive.chalkak.domain.model.PhotoUploadFailure
+import com.stonefive.chalkak.domain.model.PhotoUploadQueue
 import com.stonefive.chalkak.domain.model.Post
 import com.stonefive.chalkak.domain.model.PostCalendar
 import com.stonefive.chalkak.domain.model.PostCalendarItem
@@ -36,6 +41,7 @@ import com.stonefive.chalkak.domain.repository.AiReviewResponseResult
 import com.stonefive.chalkak.domain.repository.BannerRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
+import com.stonefive.chalkak.domain.repository.PhotoUploadQueueRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import java.time.LocalDate
@@ -44,6 +50,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -921,12 +929,177 @@ class HomeViewModelTest {
         assertFalse(viewModel.uiState.value.hasUnreadNotifications)
     }
 
+    @Test
+    fun `올리는 중이면 서버에 게시물이 없어도 사진을 보여 준다`() = runTest {
+        // Given 대기 작업, 오늘 게시물 없음
+        // When  홈을 연다
+        // Then  처리 중 사진 카드와 그 사진
+        val viewModel = createViewModel(FakeHomeRepository(), uploadQueue = FakePhotoUploadQueue(uploading()))
+        advanceUntilIdle()
+
+        assertEquals(HomeHeroState.ProcessingPhoto("/jobs/job-1/photo.webp"), viewModel.uiState.value.hero)
+        assertEquals(HomeFeedbackNotice.AwaitingApproval, viewModel.uiState.value.feedbackNotice)
+    }
+
+    @Test
+    fun `업로드가 끝나면 홈을 다시 불러온다`() = runTest {
+        // Given 올리는 중인 홈
+        // When  작업이 성공한다
+        // Then  오늘 게시물 카드로 바뀐다
+        val repository = FakeHomeRepository()
+        val queue = FakePhotoUploadQueue(uploading())
+        val viewModel = createViewModel(repository, uploadQueue = queue)
+        advanceUntilIdle()
+
+        repository.records = listOf(record(TODAY, PostStatus.PENDING))
+        queue.queue.value = PhotoUploadQueue()
+        advanceUntilIdle()
+
+        assertEquals(
+            HomeHeroState.Photo("thumb-$TODAY", isPending = true, postId = "own-$TODAY"),
+            viewModel.uiState.value.hero,
+        )
+    }
+
+    @Test
+    fun `최종 실패는 토스트로 한 번만 알린다`() = runTest {
+        // Given "주제 바뀜"으로 끝난 작업
+        // When  홈을 두 번 연다
+        // Then  "주제가 변경되어 전시할 수 없어요." 토스트 1번
+        val queue = FakePhotoUploadQueue(failed(PhotoUploadFailure.TopicChanged))
+        val first = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+
+        val shown = showMessages(first)
+        val second = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+
+        assertEquals(listOf("주제가 변경되어 전시할 수 없어요."), shown + showMessages(second))
+    }
+
+    @Test
+    fun `실패 이유마다 정한 문구로 알린다`() = runTest {
+        // Given 이유가 다른 실패 3건
+        // When  홈을 연다
+        // Then  차례로 이유에 맞는 토스트가 나온다
+        val queue = FakePhotoUploadQueue(
+            failed(PhotoUploadFailure.AlreadyExhibited, PhotoUploadFailure.Unconfirmed, PhotoUploadFailure.Failed),
+        )
+        val viewModel = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "이미 이 주제에 전시한 사진이 있어요.",
+                "사진이 전시됐는지 확인하지 못했어요.",
+                "전시를 완료하지 못했어요. 다시 시도해 주세요.",
+            ),
+            showMessages(viewModel),
+        )
+    }
+
+    @Test
+    fun `실패 기록을 지우지 못해도 같은 화면에서 또 알리지 않는다`() = runTest {
+        // Given 알린 뒤 기록이 지워지지 않는 저장소
+        // When  토스트를 보여 주고 대기 목록이 다시 온다
+        // Then  토스트 1번
+        val queue = FakePhotoUploadQueue(failed(PhotoUploadFailure.Failed)).apply { removesShownFailure = false }
+        val viewModel = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+        val shown = showMessages(viewModel)
+
+        queue.queue.value = queue.queue.value
+            .copy(pending = uploading().pending)
+        advanceUntilIdle()
+
+        assertEquals(1, shown.size)
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+    }
+
+    @Test
+    fun `다른 계정의 업로드와 실패는 홈에 나오지 않는다`() = runTest {
+        // Given 사용자 B의 대기 작업과 실패
+        // When  사용자 A가 홈을 연다
+        // Then  빈 카드, 토스트 없음
+        val queue = FakePhotoUploadQueue(
+            PhotoUploadQueue(
+                pending = uploading(userId = "user-b").pending,
+                failures = listOf(FailedPhotoUpload("job-2", "user-b", PhotoUploadFailure.Failed)),
+            ),
+        )
+        val viewModel = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+
+        assertEquals(HomeHeroState.Empty, viewModel.uiState.value.hero)
+        assertEquals(null, viewModel.uiState.value.pendingMessage)
+    }
+
+    @Test
+    fun `오프라인이어도 올리는 중인 사진을 보여 준다`() = runTest {
+        // Given 대기 작업, 캘린더 조회 실패, 앞서 처리 중이던 보관 사진
+        // When  홈을 연다
+        // Then  처리 중 사진 카드, 보관 사진은 그대로
+        val repository = FakeHomeRepository().apply { calendarFailure = true }
+        val photos = FakeUploadedPostPhotoRepository("post-1")
+        val viewModel = createViewModel(
+            repository,
+            uploadedPhotoRepository = photos,
+            uploadQueue = FakePhotoUploadQueue(uploading()),
+        )
+        advanceUntilIdle()
+
+        assertEquals(HomeHeroState.ProcessingPhoto("/jobs/job-1/photo.webp"), viewModel.uiState.value.hero)
+        assertEquals("post-1", photos.postId)
+    }
+
+    @Test
+    fun `홈이 떠 있을 때 전시하면 바로 그 사진으로 바뀐다`() = runTest {
+        // Given 오늘 사진을 올리기 전인 홈
+        // When  대기 작업이 생긴다
+        // Then  서버를 기다리지 않고 처리 중 사진 카드
+        val repository = FakeHomeRepository()
+        val queue = FakePhotoUploadQueue()
+        val viewModel = createViewModel(repository, uploadQueue = queue)
+        advanceUntilIdle()
+        assertEquals(HomeHeroState.Empty, viewModel.uiState.value.hero)
+
+        repository.calendarGate = CompletableDeferred()
+        queue.queue.value = uploading()
+        runCurrent()
+
+        assertEquals(HomeHeroState.ProcessingPhoto("/jobs/job-1/photo.webp"), viewModel.uiState.value.hero)
+        repository.calendarGate?.complete(Unit)
+    }
+
+    @Test
+    fun `지난 주제의 업로드는 오늘 카드에 나오지 않는다`() = runTest {
+        // Given 어제 주제의 대기 작업
+        // When  홈을 연다
+        // Then  빈 카드
+        val queue = FakePhotoUploadQueue(uploading(topicDate = TODAY.minusDays(1)))
+        val viewModel = createViewModel(FakeHomeRepository(), uploadQueue = queue)
+        advanceUntilIdle()
+
+        assertEquals(HomeHeroState.Empty, viewModel.uiState.value.hero)
+    }
+
+    // 화면이 토스트를 보여 준 뒤 알리는 흐름을 토스트가 없을 때까지 반복한다.
+    private fun TestScope.showMessages(viewModel: HomeViewModel): List<String> = buildList {
+        while (size < 10) {
+            val message = viewModel.uiState.value.pendingMessage as? UiMessage.Toast ?: break
+            add(message.text)
+            viewModel.onMessageShown(message.id)
+            advanceUntilIdle()
+        }
+    }
+
     private fun createViewModel(
         repository: FakeHomeRepository,
         session: MutableStateFlow<UserSessionState> = MutableStateFlow(UserSessionState.Authenticated("user")),
         dateProvider: () -> LocalDate = { TODAY },
         notificationRepository: NotificationRepository? = null,
         uploadedPhotoRepository: UploadedPostPhotoRepository? = null,
+        uploadQueue: PhotoUploadQueueRepository? = null,
     ) = HomeViewModel(
         repository,
         repository,
@@ -936,6 +1109,7 @@ class HomeViewModelTest {
         dateProvider,
         notificationRepository,
         uploadedPhotoRepository = uploadedPhotoRepository,
+        uploadQueueRepository = uploadQueue,
     ).also {
         it.startPreloading()
     }
@@ -974,6 +1148,24 @@ private class FakeUnreadNotificationRepository(var hasUnread: Boolean) : Notific
     override suspend fun registerCurrentPushDevice(fcmToken: String): NotificationResult<Unit> = error("Not used")
 }
 
+internal class FakePhotoUploadQueue(initial: PhotoUploadQueue = PhotoUploadQueue()) : PhotoUploadQueueRepository {
+    override val queue = MutableStateFlow(initial)
+    var removesShownFailure = true
+
+    override suspend fun onFailureShown(id: String) {
+        if (removesShownFailure) queue.update { it.copy(failures = it.failures.filterNot { job -> job.id == id }) }
+    }
+}
+
+private fun uploading(
+    userId: String = "user",
+    topicDate: LocalDate = TODAY,
+) = PhotoUploadQueue(pending = listOf(PendingPhotoUpload("job-1", userId, topicDate, "/jobs/job-1/photo.webp")))
+
+private fun failed(vararg reasons: PhotoUploadFailure) = PhotoUploadQueue(
+    failures = reasons.map { FailedPhotoUpload("failed-$it", "user", it) },
+)
+
 private class FakeUploadedPostPhotoRepository(var postId: String?) : UploadedPostPhotoRepository {
     override fun photoPath(postId: String): String? = "/cache/$postId.webp".takeIf { postId == this.postId }
 
@@ -982,7 +1174,7 @@ private class FakeUploadedPostPhotoRepository(var postId: String?) : UploadedPos
     }
 }
 
-private class FakeHomeRepository :
+internal class FakeHomeRepository :
     PostRepository,
     PhotoUploadEntryRepository,
     BannerRepository,

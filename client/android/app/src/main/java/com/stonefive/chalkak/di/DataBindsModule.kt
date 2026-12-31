@@ -27,12 +27,15 @@ import com.stonefive.chalkak.data.repository.AiReviewRepositoryImpl
 import com.stonefive.chalkak.data.repository.BannerRepositoryImpl
 import com.stonefive.chalkak.data.repository.FeedbackRepositoryImpl
 import com.stonefive.chalkak.data.repository.PostRepositoryImpl
+import com.stonefive.chalkak.data.upload.PhotoUploadCanceller
+import com.stonefive.chalkak.data.upload.PhotoUploadQueueRepositoryImpl
 import com.stonefive.chalkak.domain.repository.AiReviewRepository
 import com.stonefive.chalkak.domain.repository.AppConfigRepository
 import com.stonefive.chalkak.domain.repository.BannerRepository
 import com.stonefive.chalkak.domain.repository.FeedbackRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
+import com.stonefive.chalkak.domain.repository.PhotoUploadQueueRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import dagger.Binds
@@ -58,6 +61,12 @@ interface DataBindsModule {
 
     @Binds
     fun uploadedPostPhotoRepository(impl: UploadedPostPhotoStore): UploadedPostPhotoRepository
+
+    @Binds
+    fun photoUploadQueueRepository(impl: PhotoUploadQueueRepositoryImpl): PhotoUploadQueueRepository
+
+    @Binds
+    fun photoUploadCanceller(impl: PhotoUploadQueueRepositoryImpl): PhotoUploadCanceller
 
     @Binds
     fun notificationRepository(impl: NotificationRepositoryImpl): NotificationRepository

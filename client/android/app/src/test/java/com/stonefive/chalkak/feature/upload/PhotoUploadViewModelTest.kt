@@ -9,13 +9,11 @@ import com.stonefive.chalkak.core.designsystem.component.input.ChalkakTextLength
 import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.InstagramConsent
-import com.stonefive.chalkak.domain.model.PostCreation
 import com.stonefive.chalkak.domain.model.PostCreationFailure
-import com.stonefive.chalkak.domain.model.PostCreationResult
 import com.stonefive.chalkak.domain.model.PostCreationTopicResult
 import com.stonefive.chalkak.domain.model.PostImagePreparation
 import com.stonefive.chalkak.domain.model.PostImagePreparationResult
-import com.stonefive.chalkak.domain.model.PostModerationStatus
+import com.stonefive.chalkak.domain.model.PostSubmissionResult
 import com.stonefive.chalkak.domain.model.Topic
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.model.photoedit.CropWindow
@@ -36,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -100,10 +99,9 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `인스타 ID 형식 오류 뒤 ID를 고치면 오류가 지워진다`() = runTest {
-        // Given 서버가 인스타 ID 형식을 거절해 오류 문구가 보이는 업로드 화면
+        // Given 인스타 ID 형식이 틀려 오류 문구가 보이는 업로드 화면
         // When  ID 칸에 "chalkak_daily"를 입력한다
         // Then  인스타 ID 오류가 null
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
         viewModel.instagramIdState.input("chalkak-daily")
@@ -120,13 +118,7 @@ class PhotoUploadViewModelTest {
         // Given 제목 "노을", 설명 "퇴근길"을 입력한 업로드 화면
         // When  업로드가 성공한다 (화면은 완료를 받으면 reset을 부른다)
         // Then  제목·설명 칸이 빈 문자열이고 저장된 입력값도 지워진다
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = postCreationRepository.defaultTopic,
-                moderationStatus = PostModerationStatus.PENDING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         val handle = SavedStateHandle()
         val model = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, savedStateHandle = handle)
         model.selectPhoto("content://media/photo/1")
@@ -750,13 +742,7 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `제출 결과에 편집 값을 함께 담는다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = postCreationRepository.defaultTopic,
-                moderationStatus = PostModerationStatus.VALIDATING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         viewModel.selectPhoto("content://media/photo/1", croppedMonoEdit)
 
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -791,7 +777,7 @@ class PhotoUploadViewModelTest {
         val crashReporter = RecordingCrashReporter()
         val viewModel = PhotoUploadViewModel(postCreationRepository, uploadTopicDate, crashReporter = crashReporter)
         val error = IllegalStateException("unexpected")
-        postCreationRepository.createPostError = error
+        postCreationRepository.submitError = error
 
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -808,13 +794,7 @@ class PhotoUploadViewModelTest {
     fun `사진 준비 중 제출하면 완료를 기다린 뒤 자동 제출한다`() = runTest {
         val gate = CompletableDeferred<Unit>()
         postCreationRepository.prepareAwait = gate
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = postCreationRepository.defaultTopic,
-                moderationStatus = PostModerationStatus.VALIDATING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
 
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -835,13 +815,7 @@ class PhotoUploadViewModelTest {
         postCreationRepository.prepareResults += PostImagePreparationResult.Failure(
             PostCreationFailure.NetworkUnavailable,
         )
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = postCreationRepository.defaultTopic,
-                moderationStatus = PostModerationStatus.VALIDATING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         viewModel.selectPhoto("content://media/photo/1")
 
         assertEquals(ImagePreparationStatus.Failed, viewModel.uiState.value.imagePreparationStatus)
@@ -970,17 +944,7 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `성공 결과는 실제 제출 정보와 함께 durable 상태가 된다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = Topic(
-                    id = "topic-id",
-                    title = "바다",
-                    date = LocalDate.of(2026, 8, 29),
-                ),
-                moderationStatus = PostModerationStatus.PENDING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
         viewModel.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
@@ -1001,7 +965,7 @@ class PhotoUploadViewModelTest {
                 content = PhotoUploadSuccessContent(
                     date = LocalDate.of(2026, 8, 29),
                     topic = "바다",
-                    moderationStatus = "PENDING",
+                    moderationStatus = "VALIDATING",
                 ),
             ),
             viewModel.uiState.value.completedSubmission,
@@ -1011,17 +975,7 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `제출 완료 후 반복 탭은 repository를 다시 호출하지 않는다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Success(
-            PostCreation(
-                postId = "post-id",
-                topic = Topic(
-                    id = "topic-id",
-                    title = "바다",
-                    date = uploadTopicDate,
-                ),
-                moderationStatus = PostModerationStatus.PENDING,
-            ),
-        )
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         viewModel.selectPhoto("content://media/photo/1")
 
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1076,17 +1030,7 @@ class PhotoUploadViewModelTest {
         val repository = FakePostCreationRepository().apply {
             topicResults.add(PostCreationTopicResult.Failure(PostCreationFailure.NetworkUnavailable))
             topicResults.add(PostCreationTopicResult.Success(defaultTopic))
-            result = PostCreationResult.Success(
-                PostCreation(
-                    postId = "post-id",
-                    topic = Topic(
-                        id = "topic-id",
-                        title = "바다",
-                        date = uploadTopicDate,
-                    ),
-                    moderationStatus = PostModerationStatus.VALIDATING,
-                ),
-            )
+            result = PostSubmissionResult.Enqueued
         }
         val retryViewModel = PhotoUploadViewModel(repository, uploadTopicDate)
         assertEquals("네트워크 연결을 확인해 주세요.", retryViewModel.uiState.value.topicErrorMessage)
@@ -1103,20 +1047,8 @@ class PhotoUploadViewModelTest {
 
     @Test
     fun `실패하면 입력을 유지하고 다시 제출할 수 있다`() = runTest {
-        postCreationRepository.results.add(PostCreationResult.Failure(PostCreationFailure.NetworkUnavailable))
-        postCreationRepository.results.add(
-            PostCreationResult.Success(
-                PostCreation(
-                    postId = "post-id",
-                    topic = Topic(
-                        id = "topic-id",
-                        title = "바다",
-                        date = LocalDate.of(2026, 8, 29),
-                    ),
-                    moderationStatus = PostModerationStatus.VALIDATING,
-                ),
-            ),
-        )
+        postCreationRepository.results.add(PostSubmissionResult.Failure(PostCreationFailure.NetworkUnavailable))
+        postCreationRepository.results.add(PostSubmissionResult.Enqueued)
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
         viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
@@ -1141,48 +1073,8 @@ class PhotoUploadViewModelTest {
     }
 
     @Test
-    fun `중복 제출 실패는 구체적인 메시지와 입력을 유지한다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.AlreadySubmitted)
-        val image = "content://media/photo/1"
-        viewModel.selectPhoto(image)
-        viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
-        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
-
-        assertEquals(
-            "이미 이 주제에 전시한 사진이 있어요.",
-            (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
-        )
-        assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals(
-            "제목",
-            viewModel.captionState.text
-                .toString(),
-        )
-    }
-
-    @Test
-    fun `닫힌 주제 실패는 주제 변경 메시지와 입력을 유지한다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.TopicNotOpen)
-        val image = "content://media/photo/1"
-        viewModel.selectPhoto(image)
-        viewModel.captionState.input("제목", PhotoUploadCaptionInputTransformation)
-        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
-
-        assertEquals(
-            "주제가 변경되어 전시할 수 없어요.",
-            (viewModel.uiState.value.pendingMessage as UiMessage.Toast).text,
-        )
-        assertEquals(image, viewModel.uiState.value.selectedImage)
-        assertEquals(
-            "제목",
-            viewModel.captionState.text
-                .toString(),
-        )
-    }
-
-    @Test
     fun `401은 재인증 필요 상태가 되고 입력은 유지한다`() = runTest {
-        postCreationRepository.result = PostCreationResult.Failure(
+        postCreationRepository.result = PostSubmissionResult.Failure(
             PostCreationFailure.ReauthenticationRequired,
         )
         val image = "content://media/photo/1"
@@ -1351,17 +1243,18 @@ class PhotoUploadViewModelTest {
     }
 
     @Test
-    fun `서버가 ID 형식을 거절하면 ID 칸에 오류를 보여 준다`() = runTest {
-        // Given 스위치를 켜고 ID에 "chalkak-daily" 입력, 작성 요청이 400 "인스타그램 ID 형식이 올바르지 않습니다."
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
+    fun `인스타 ID 형식이 틀리면 등록하지 않는다`() = runTest {
+        // Given 동의함, ID "찰칵-1"
+        // When  전시한다
+        // Then  ID 칸 오류, 등록 0번
+        postCreationRepository.result = PostSubmissionResult.Enqueued
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        viewModel.instagramIdState.input("chalkak-daily")
+        viewModel.instagramIdState.input("찰칵-1")
 
-        // When  전시하기
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
 
-        // Then  화면 상태의 ID 오류가 "영문, 숫자, 마침표(.), 밑줄(_)만 쓸 수 있어요", 스위치는 켜짐, ID는 "chalkak-daily" 그대로
+        // 스위치는 켜짐, ID는 "찰칵-1" 그대로
         assertEquals(
             InstagramConsentInputState(
                 agreed = true,
@@ -1370,17 +1263,107 @@ class PhotoUploadViewModelTest {
             viewModel.uiState.value.instagramConsent,
         )
         assertEquals(
-            "chalkak-daily",
+            "찰칵-1",
             viewModel.instagramIdState.text
                 .toString(),
+        )
+        assertEquals(0, postCreationRepository.callCount)
+        assertFalse(viewModel.uiState.value.isSubmitting)
+        assertTrue(viewModel.uiState.value.canSubmit)
+    }
+
+    @Test
+    fun `서버가 받아 주는 인스타 ID는 그대로 등록한다`() = runTest {
+        // Given 동의함, 서버가 앞뒤 공백과 맨 앞 @ 하나를 지우고 받는 ID들
+        // When  각각 전시한다
+        // Then  ID 칸 오류 없이 입력한 그대로 등록한다
+        listOf("@Chalkak.daily", " chalkak_1 ", "@").forEach { id ->
+            val repository = FakePostCreationRepository().apply { result = PostSubmissionResult.Enqueued }
+            val model = PhotoUploadViewModel(repository, uploadTopicDate)
+            model.selectPhoto("content://media/photo/1")
+            model.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
+            model.instagramIdState.input(id)
+
+            model.onAction(PhotoUploadUiAction.SubmitClicked)
+
+            assertEquals(null, model.uiState.value.instagramConsent.instagramIdError)
+            assertEquals(listOf(InstagramConsent(agreed = true, instagramId = id)), repository.requestedConsents)
+        }
+    }
+
+    @Test
+    fun `전시하면 업로드를 기다리지 않고 완료 상태가 된다`() = runTest {
+        // Given 준비된 사진과 제목 "한낮의 다리"
+        // When  전시한다
+        // Then  제목 "한낮의 다리"로 작업 등록 1번, 완료 화면 상태가 된다
+        postCreationRepository.result = PostSubmissionResult.Enqueued
+        viewModel.selectPhoto("content://media/photo/1")
+        viewModel.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
+
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        assertEquals(listOf("한낮의 다리"), postCreationRepository.requestedTexts.map { it.first })
+        assertEquals(
+            PhotoUploadSuccessContent(date = uploadTopicDate, topic = "바다", moderationStatus = "VALIDATING"),
+            viewModel.uiState.value.completedSubmission
+                ?.content,
         )
         assertFalse(viewModel.uiState.value.isSubmitting)
     }
 
     @Test
+    fun `준비 중에 전시하면 준비가 끝난 뒤 등록한다`() = runTest {
+        // Given 인코딩 중인 사진
+        // When  전시하고 인코딩이 끝난다
+        // Then  끝나기 전 등록 0번, 끝난 뒤 1번
+        val gate = CompletableDeferred<Unit>()
+        postCreationRepository.prepareAwait = gate
+        postCreationRepository.result = PostSubmissionResult.Enqueued
+        viewModel.selectPhoto("content://media/photo/1")
+
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+        assertEquals(0, postCreationRepository.callCount)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, postCreationRepository.callCount)
+        assertNotNull(viewModel.uiState.value.completedSubmission)
+    }
+
+    @Test
+    fun `작업 등록에 실패하면 입력을 유지한다`() = runTest {
+        // Given 저장 공간 오류로 등록이 실패
+        // When  전시한다
+        // Then  제목과 사진이 그대로이고 다시 전시할 수 있다
+        postCreationRepository.results += PostSubmissionResult.Failure(PostCreationFailure.PostCreationRejected)
+        postCreationRepository.results += PostSubmissionResult.Enqueued
+        val image = "content://media/photo/1"
+        viewModel.selectPhoto(image)
+        viewModel.captionState.input("한낮의 다리", PhotoUploadCaptionInputTransformation)
+
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        assertEquals(image, viewModel.uiState.value.selectedImage)
+        assertEquals(
+            "한낮의 다리",
+            viewModel.captionState.text
+                .toString(),
+        )
+        assertEquals(
+            "전시를 완료하지 못했어요. 다시 시도해 주세요.",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertTrue(viewModel.uiState.value.canSubmit)
+
+        viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
+
+        assertEquals(2, postCreationRepository.callCount)
+        assertNotNull(viewModel.uiState.value.completedSubmission)
+    }
+
+    @Test
     fun `ID를 고치면 ID 오류가 사라진다`() = runTest {
-        // Given TC 6처럼 ID 오류가 보이는 작성 화면
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.InvalidInstagramId)
+        // Given ID 형식이 틀려 ID 오류가 보이는 작성 화면
         viewModel.selectPhoto("content://media/photo/1")
         viewModel.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
         viewModel.instagramIdState.input("chalkak-daily")
@@ -1461,7 +1444,7 @@ class PhotoUploadViewModelTest {
         // Given 사진을 고른 업로드 화면, 제출이 ReauthenticationRequired로 실패
         // When  제출
         // Then  재인증 필요 true, 제출 중 false
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.ReauthenticationRequired)
+        postCreationRepository.result = PostSubmissionResult.Failure(PostCreationFailure.ReauthenticationRequired)
         viewModel.selectPhoto("content://media/photo/1")
 
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1490,7 +1473,7 @@ class PhotoUploadViewModelTest {
         // Given 재인증 필요가 true인 업로드 화면
         // When  재인증 처리 완료를 알린다
         // Then  재인증 필요 false, 고른 사진 그대로
-        postCreationRepository.result = PostCreationResult.Failure(PostCreationFailure.ReauthenticationRequired)
+        postCreationRepository.result = PostSubmissionResult.Failure(PostCreationFailure.ReauthenticationRequired)
         val image = "content://media/photo/1"
         viewModel.selectPhoto(image)
         viewModel.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -1638,12 +1621,12 @@ internal class FakePostCreationRepository : PostCreationRepository {
     var topicAwait: CompletableDeferred<Unit>? = null
     val prepareResults = ArrayDeque<PostImagePreparationResult>()
     var prepareAwait: CompletableDeferred<Unit>? = null
-    var result: PostCreationResult = PostCreationResult.Failure(
+    var result: PostSubmissionResult = PostSubmissionResult.Failure(
         PostCreationFailure.NetworkUnavailable,
     )
-    val results = ArrayDeque<PostCreationResult>()
+    val results = ArrayDeque<PostSubmissionResult>()
     var await: CompletableDeferred<Unit>? = null
-    var createPostError: Throwable? = null
+    var submitError: Throwable? = null
     var callCount = 0
     var prepareCount = 0
     val requestedTopicDates = mutableListOf<LocalDate>()
@@ -1681,19 +1664,19 @@ internal class FakePostCreationRepository : PostCreationRepository {
         discardedPreparations += preparation
     }
 
-    override suspend fun createPost(
+    override suspend fun submitPost(
         preparation: PostImagePreparation,
         title: String?,
         description: String?,
         topic: Topic,
         instagramConsent: InstagramConsent,
-    ): PostCreationResult {
+    ): PostSubmissionResult {
         callCount++
         requestedTexts += title to description
         requestedConsents += instagramConsent
         requestedTopics += topic
         await?.await()
-        createPostError?.let { throw it }
+        submitError?.let { throw it }
         return if (results.isEmpty()) result else results.removeFirst()
     }
 }

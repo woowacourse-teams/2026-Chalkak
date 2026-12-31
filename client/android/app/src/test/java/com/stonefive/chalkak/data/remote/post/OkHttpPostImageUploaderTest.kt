@@ -72,4 +72,33 @@ class OkHttpPostImageUploaderTest {
             file.delete()
         }
     }
+
+    @Test
+    fun `S3의 403과 5xx와 그 밖의 거절을 구분한다`() = runTest {
+        // Given S3가 403, 503, 429, 400을 차례로 돌려준다
+        // When  각각 올린다
+        // Then  URL 거절, 잠시 불가, 잠시 불가, 거절
+        val file = File.createTempFile("post-image-upload-test", ".webp")
+        file.writeBytes(byteArrayOf(1))
+
+        try {
+            val uploader = OkHttpPostImageUploader(OkHttpClient())
+            val results = listOf(403, 503, 429, 400).map { code ->
+                server.enqueue(MockResponse().setResponseCode(code))
+                uploader.upload(server.url("/post").toString(), "image/webp", file)
+            }
+
+            assertEquals(
+                listOf(
+                    PostImageUploadResult.Forbidden,
+                    PostImageUploadResult.Unavailable,
+                    PostImageUploadResult.Unavailable,
+                    PostImageUploadResult.Rejected,
+                ),
+                results,
+            )
+        } finally {
+            file.delete()
+        }
+    }
 }

@@ -57,6 +57,33 @@ class UserRepositoryImplTest {
     }
 
     @Test
+    fun `탈퇴에 성공하면 그 계정의 업로드를 취소하고 취소가 실패해도 로그아웃한다`() = runTest {
+        // Given 올리던 사진이 있는 계정, 취소가 던지는 저장소
+        // When  탈퇴에 한 번 실패하고 다시 성공한다
+        // Then  성공했을 때만 로그인이 풀리기 전에 취소 1번, 취소가 실패해도 로그아웃
+        val cancelled = mutableListOf<Pair<String, UserSessionState>>()
+        val repository = UserRepositoryImpl(
+            userDataSource,
+            signatureUploader,
+            sessionStore,
+            uploadCanceller = { userId ->
+                cancelled += userId to sessionStore.sessionState.value
+                error("cancel failed")
+            },
+        )
+        sessionStore.setAuthenticated()
+        userDataSource.deleteAccountResult = ApiResult.Failure(ApiError.Network)
+        runCatching { repository.withdraw() }
+        assertEquals(0, cancelled.size)
+
+        userDataSource.deleteAccountResult = ApiResult.Success(Unit)
+        repository.withdraw()
+
+        assertEquals(listOf("user-id" to UserSessionState.Authenticated("user-id")), cancelled)
+        assertEquals(UserSessionState.SignedOut, sessionStore.sessionState.value)
+    }
+
+    @Test
     fun `사인 응답을 사용자 프로필로 변환한다`() = runTest {
         val profile = repository.getMySignature()
 

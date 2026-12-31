@@ -40,11 +40,18 @@ import com.stonefive.chalkak.data.repository.AuthRepositoryImpl
 import com.stonefive.chalkak.data.repository.PostCreationRepositoryImpl
 import com.stonefive.chalkak.data.repository.PostRepositoryImpl
 import com.stonefive.chalkak.data.repository.UserRepositoryImpl
+import com.stonefive.chalkak.data.upload.PhotoUploadCanceller
+import com.stonefive.chalkak.data.upload.PhotoUploadJobStore
+import com.stonefive.chalkak.data.upload.PhotoUploadQueueRepositoryImpl
+import com.stonefive.chalkak.data.upload.PhotoUploadRunner
+import com.stonefive.chalkak.data.upload.PhotoUploadScheduler
+import com.stonefive.chalkak.data.upload.WorkManagerPhotoUploadScheduler
 import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import com.stonefive.chalkak.domain.repository.LikePushMigrationRepository
 import com.stonefive.chalkak.domain.repository.PhotoColorRepository
 import com.stonefive.chalkak.domain.repository.PhotoEditImageRepository
+import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
 import com.stonefive.chalkak.domain.repository.PostCreationRepository
 import com.stonefive.chalkak.domain.repository.RecordPreferenceRepository
 import com.stonefive.chalkak.domain.repository.SignatureHintRepository
@@ -55,6 +62,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.time.Clock
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 
@@ -87,10 +95,12 @@ object DataModule {
         authDataSource: AuthDataSource,
         signatureUploader: SignatureUploader,
         sessionStore: SessionStore,
+        uploadCanceller: PhotoUploadCanceller,
     ): AuthRepository = AuthRepositoryImpl(
         authDataSource = authDataSource,
         signatureUploader = signatureUploader,
         sessionStore = sessionStore,
+        uploadCanceller = uploadCanceller,
     )
 
     @Provides
@@ -100,11 +110,13 @@ object DataModule {
         userDataSource: UserDataSource,
         signatureUploader: SignatureUploader,
         sessionStore: SessionStore,
+        uploadCanceller: PhotoUploadCanceller,
     ): UserRepository = UserRepositoryImpl(
         instagramConsentPreferences = instagramConsentPreferences,
         userDataSource = userDataSource,
         signatureUploader = signatureUploader,
         sessionStore = sessionStore,
+        uploadCanceller = uploadCanceller,
     )
 
     // 게시물 저장소와 업로드 진입 저장소는 이 객체 하나를 두 이름으로 나눠 쓴다(DataBindsModule).
@@ -130,24 +142,72 @@ object DataModule {
     @Singleton
     fun postCreationRepository(
         @ApplicationContext context: Context,
-        remoteDataSource: PostCreationRemoteDataSource,
         topicRemoteDataSource: TopicRemoteDataSource,
-        imageUploader: PostImageUploader,
-        uploadedPhotoStore: UploadedPostPhotoStore,
+        uploadQueue: PhotoUploadQueueRepositoryImpl,
     ): PostCreationRepository {
         val preparedImageDirectory = File(context.noBackupFilesDir, PREPARED_POST_IMAGE_DIRECTORY)
         return PostCreationRepositoryImpl(
-            remoteDataSource = remoteDataSource,
             topicRemoteDataSource = topicRemoteDataSource,
             imageEncoder = AndroidPostImageEncoder(
                 contentResolver = context.contentResolver,
                 cacheDir = preparedImageDirectory,
             ),
-            imageUploader = imageUploader,
-            uploadedPhotoStore = uploadedPhotoStore,
+            uploadQueue = uploadQueue,
             preparedImageDirectory = preparedImageDirectory,
         )
     }
+
+    @Provides
+    @Singleton
+    fun photoUploadJobStore(@ApplicationContext context: Context): PhotoUploadJobStore =
+        PhotoUploadJobStore(directory = File(context.noBackupFilesDir, PHOTO_UPLOAD_JOB_DIRECTORY))
+
+    @Provides
+    @Singleton
+    fun photoUploadScheduler(@ApplicationContext context: Context): PhotoUploadScheduler =
+        WorkManagerPhotoUploadScheduler(context)
+
+    // 대기 목록과 로그아웃 때의 취소는 이 객체 하나를 두 이름으로 나눠 쓴다(DataBindsModule).
+    @Provides
+    @Singleton
+    fun photoUploadQueueRepositoryImpl(
+        store: PhotoUploadJobStore,
+        scheduler: PhotoUploadScheduler,
+        sessionStore: SessionStore,
+        crashReporter: CrashReporter,
+    ): PhotoUploadQueueRepositoryImpl = PhotoUploadQueueRepositoryImpl(
+        store = store,
+        scheduler = scheduler,
+        sessionStore = sessionStore,
+        crashReporter = crashReporter,
+    )
+
+    @Provides
+    @Singleton
+    fun photoUploadRunner(
+        @ApplicationContext context: Context,
+        store: PhotoUploadJobStore,
+        sessionStore: SessionStore,
+        entryRepository: PhotoUploadEntryRepository,
+        remoteDataSource: PostCreationRemoteDataSource,
+        imageUploader: PostImageUploader,
+        uploadedPhotoStore: UploadedPostPhotoStore,
+        crashReporter: CrashReporter,
+    ): PhotoUploadRunner = PhotoUploadRunner(
+        store = store,
+        sessionStore = sessionStore,
+        entryRepository = entryRepository,
+        remoteDataSource = remoteDataSource,
+        imageUploader = imageUploader,
+        imageEncoder = AndroidPostImageEncoder(
+            contentResolver = context.contentResolver,
+            cacheDir = File(context.cacheDir, REENCODED_UPLOAD_PHOTO_DIRECTORY),
+        ),
+        uploadedPhotoStore = uploadedPhotoStore,
+        // 앱을 다시 켠 뒤에도 업로드 URL 만료를 계산해야 하므로 벽시계를 쓴다.
+        clock = Clock.systemUTC(),
+        crashReporter = crashReporter,
+    )
 
     @Provides
     @Singleton
@@ -234,3 +294,9 @@ private const val UPLOADED_POST_PHOTO_DIRECTORY = "uploaded-post-photo"
 
 // 올리기 전에 준비한 이미지를 두는 noBackupFilesDir 하위 폴더. 저장소가 만들어질 때 통째로 비우므로 다른 파일을 두지 않는다.
 private const val PREPARED_POST_IMAGE_DIRECTORY = "prepared-post-image"
+
+// 전시하기를 누른 사진과 입력을 업로드가 끝날 때까지 두는 noBackupFilesDir 하위 폴더. 앱을 다시 켜도 비우지 않는다.
+private const val PHOTO_UPLOAD_JOB_DIRECTORY = "photo-upload-jobs"
+
+// 서버 최대 크기가 줄었을 때 다시 인코딩한 사진을 작업 폴더로 옮기기 전에 잠시 두는 cacheDir 하위 폴더.
+private const val REENCODED_UPLOAD_PHOTO_DIRECTORY = "photo-upload"

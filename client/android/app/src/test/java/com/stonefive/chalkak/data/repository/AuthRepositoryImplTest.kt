@@ -226,6 +226,39 @@ class AuthRepositoryImplTest {
     }
 
     @Test
+    fun `로그아웃은 서버에 알리기 전에 업로드를 취소하고 취소가 실패해도 로그아웃한다`() = runTest {
+        // Given 로그인한 사용자, 취소가 던지는 저장소
+        // When  로그아웃한다
+        // Then  서버 로그아웃 전에 그 사용자의 취소 1번, 로그아웃 완료
+        val cancelled = mutableListOf<Pair<String, Int>>()
+        val repository = AuthRepositoryImpl(
+            authDataSource = authDataSource,
+            signatureUploader = uploader,
+            sessionStore = sessionStore,
+            uploadCanceller = { userId ->
+                cancelled += userId to authDataSource.logoutCount
+                error("cancel failed")
+            },
+        )
+        authDataSource.loginResult = ApiResult.Success(
+            SocialLoginResponse.LoginSuccess(
+                userId = "user-id",
+                accessToken = "access-token",
+                expiresIn = 900,
+                refreshToken = "refresh-token",
+                refreshTokenExpiresIn = 2_592_000,
+            ),
+        )
+        repository.login(SocialLoginProvider.GOOGLE, "id-token", "raw-google-nonce")
+
+        repository.logout()
+
+        assertEquals(listOf("user-id" to 0), cancelled)
+        assertEquals(1, authDataSource.logoutCount)
+        assertEquals(UserSessionState.SignedOut, sessionStore.sessionState.value)
+    }
+
+    @Test
     fun `비회원으로 계속하면 게스트 세션으로 전환한다`() = runTest {
         repository.continueAsGuest()
 

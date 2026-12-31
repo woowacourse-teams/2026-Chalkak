@@ -615,6 +615,7 @@ class HomeAiReviewTest {
             notificationRepository = FakeNotificationRepository(),
             appConfigRepository = appConfig,
             uploadedPhotoRepository = FakeUploadedPostPhotoRepository(),
+            uploadQueueRepository = FakePhotoUploadQueue(),
         )
         // When  원격 설정을 false로 바꾼 뒤 홈을 불러온다
         appConfig.config.value = AppConfig(isAiReviewEnabled = false)
