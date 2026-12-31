@@ -138,6 +138,15 @@ jobs:
           printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
           printf '%s' "$FIREBASE_DEBUG_GOOGLE_SERVICES_JSON" > app/src/debug/google-services.json
 
+      # GitHub 러너에 따라 카카오 SDK 저장소에 아예 접속하지 못한다. 같은 러너에서 재시도해도 소용없어, 받아 둔 라이브러리를 쓴다.
+      - name: Restore Android libraries
+        id: android-modules
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: android-modules-${{ hashFiles('client/android/gradle/libs.versions.toml') }}
+          restore-keys: android-modules-
+
       - name: Compile debug sources
         run: ./gradlew compileDebugKotlin --stacktrace
 
@@ -152,6 +161,14 @@ jobs:
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
+
+      # 여기까지 성공했을 때만 저장해, 덜 받은 라이브러리가 남지 않게 한다. client/develop의 저장본은 모든 PR이 쓴다.
+      - name: Save Android libraries
+        if: github.event_name == 'push' && steps.android-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.android-modules.outputs.cache-primary-key }}
 
       - name: Upload failure reports
         if: failure()

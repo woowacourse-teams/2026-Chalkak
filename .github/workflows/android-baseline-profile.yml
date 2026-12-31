@@ -1,0 +1,208 @@
+name: Android Baseline Profile
+
+# 앱 버전(versionName)을 올린 커밋이 client/develop에 들어오면 프로필을 새로 만들어 PR로 올린다.
+on:
+  push:
+    branches:
+      - client/develop
+    paths:
+      - client/android/app/build.gradle.kts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Detect version change
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      changed: ${{ steps.version.outputs.changed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Compare versionName
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          file=client/android/app/build.gradle.kts
+          version_at() { git show "$1:$file" 2>/dev/null | sed -nE 's/^ *versionName = "([0-9.]+)".*/\1/p' | head -1; }
+
+          current="$(version_at HEAD)"
+          : "${current:?versionName not found in $file}"
+
+          changed=true
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            previous="$(version_at "$BEFORE_SHA" || true)"
+            echo "versionName: ${previous:-none} -> $current"
+            if [[ "$previous" == "$current" ]]; then changed=false; fi
+          fi
+
+          echo "name=$current" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  generate:
+    name: Generate profile
+    needs: version
+    if: needs.version.outputs.changed == 'true'
+    # 버전이 그대로인 실행이 만들던 프로필을 취소하지 않게, 워크플로 전체가 아니라 이 작업에만 건다.
+    concurrency:
+      group: android-baseline-profile-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+
+    env:
+      PROFILE: client/android/app/src/main/generated/baselineProfiles/baseline-prof.txt
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+
+      # 프로필은 출시 앱과 같은 설정으로 만든다. 비로그인으로 조회만 하고 Analytics·Crashlytics 수집은 꺼져 있다.
+      - name: Create local.properties
+        working-directory: client/android
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          API_BASE_URL_DEV: ${{ secrets.API_BASE_URL_DEV }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
+          KAKAO_NATIVE_APP_KEY: ${{ secrets.KAKAO_NATIVE_APP_KEY }}
+          KAKAO_DEBUG_NATIVE_APP_KEY: ${{ secrets.KAKAO_DEBUG_NATIVE_APP_KEY }}
+        run: |
+          set -euo pipefail
+
+          {
+            printf 'sdk.dir=%s\n' "$ANDROID_HOME"
+            for name in API_BASE_URL API_BASE_URL_DEV GOOGLE_SERVER_CLIENT_ID KAKAO_NATIVE_APP_KEY KAKAO_DEBUG_NATIVE_APP_KEY; do
+              : "${!name:?$name secret is required}"
+              printf '%s=%s\n' "$name" "${!name}"
+            done
+          } > local.properties
+
+      - name: Create Firebase configuration
+        working-directory: client/android
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+
+          : "${FIREBASE_GOOGLE_SERVICES_JSON:?FIREBASE_GOOGLE_SERVICES_JSON secret is required}"
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # GitHub 러너에 따라 카카오 SDK 저장소에 아예 접속하지 못한다. 같은 러너에서 재시도해도 소용없어, 받아 둔 라이브러리를 쓴다.
+      - name: Restore Android libraries
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: android-modules-${{ hashFiles('client/android/gradle/libs.versions.toml') }}
+          restore-keys: android-modules-
+
+      # 에뮬레이터가 가끔 실패해 다시 시도한다.
+      - name: Generate baseline profile
+        working-directory: client/android
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:generateBaselineProfile --stacktrace \
+              -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect; then exit 0; fi
+            echo "::warning::Profile generation failed (attempt $attempt/3)."
+            sleep 20
+          done
+          exit 1
+
+      # 화면을 지나지 못해 빈약한 프로필이 PR로 올라가지 않게 막는다.
+      - name: Check profile contents
+        run: |
+          set -euo pipefail
+
+          for feature in home display settings; do
+            count="$(grep -c "com/stonefive/chalkak/feature/$feature/" "$PROFILE" || true)"
+            echo "$feature: $count"
+            if (( count < 20 )); then
+              echo "::error::Profile has too few entries for $feature: $count"
+              exit 1
+            fi
+          done
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.name }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- "$PROFILE"; then
+            echo "Profile is unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          stat="$(git diff --numstat -- "$PROFILE" | awk '{print "추가 " $1 "줄, 삭제 " $2 "줄"}')"
+          branch="client/chore/android-baseline-profile-$VERSION"
+          title="chore: Android $VERSION Baseline Profile 갱신"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -- "$PROFILE"
+          git commit -m "$title"
+          git push --force origin "$branch"
+
+          cat > "$RUNNER_TEMP/pr.md" <<EOF
+          ## 📋 작업 내용
+
+          앱 버전 $VERSION에 맞춰 CI가 Baseline Profile을 새로 만들었어요 ($stat).
+
+          - **CI를 돌리려면 이 PR을 닫았다가 다시 열어 주세요.** GitHub는 봇이 연 PR에서 CI를 자동으로 시작하지 않아요.
+          - 도구가 만든 파일이라 줄마다 리뷰하지 않아도 돼요. 이 파일 하나만 바뀌었는지 보면 돼요.
+          - **출시 앱을 빌드하기 전에 머지해 주세요.** 늦어도 앱은 정상이고, 예전 프로필이 들어가 시작을 줄이는 효과만 조금 줄어요.
+          - 홈, 전시, 설정 화면의 코드가 담긴 것을 확인했어요. 속도는 재지 않았어요.
+
+          만든 실행: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          EOF
+
+          url="$(gh pr list --head "$branch" --base "$BASE" --state open --json url --jq '.[0].url // empty')"
+          if [[ -n "$url" ]]; then
+            gh pr edit "$url" --body-file "$RUNNER_TEMP/pr.md"
+          else
+            url="$(gh pr create --base "$BASE" --head "$branch" --title "$title" \
+              --body-file "$RUNNER_TEMP/pr.md" --label chore --label Android)"
+          fi
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload failure reports
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: baseline-profile-failure-${{ github.run_attempt }}
+          path: client/android/baselineprofile/build/reports/**
+          if-no-files-found: ignore
+          retention-days: 3
