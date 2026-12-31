@@ -2,6 +2,8 @@ name: Backend PR CI
 
 on:
   workflow_dispatch:
+  push:
+    branches: [be/develop]
   pull_request:
     branches:
       - main
@@ -157,6 +159,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload development JAR
+        if: github.event_name == 'push' && github.repository == 'woowacourse-teams/2026-Chalkak'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-dev-jar-${{ github.sha }}
+          path: backend/build/libs/backend-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
   backend-ci:
     name: Backend CI
     needs:
@@ -184,3 +195,43 @@ jobs:
             echo "Backend verification did not succeed." >&2
             exit 1
           fi
+
+  publish-club-dev:
+    name: Publish club dev image
+    needs: backend-ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/be/develop' && github.repository == 'woowacourse-teams/2026-Chalkak'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/woowacourse-teams/2026-chalkak-club-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-dev-jar-${{ github.sha }}
+          path: backend/build/club-dev
+
+      - name: Build and publish the verified JAR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker build --file deploy/club-dev/Dockerfile \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "${IMAGE}:dev" build/club-dev
+
+          current_head=$(git ls-remote origin refs/heads/be/develop | cut -f1)
+          if [[ "${current_head}" != "${GITHUB_SHA}" ]]; then
+            echo "A newer development commit is available. Skipping publication."
+            exit 0
+          fi
+
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}:dev"
