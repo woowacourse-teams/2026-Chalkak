@@ -69,6 +69,22 @@ class HandlerTest(unittest.TestCase):
         self.wait.assert_not_called()
         self.dns.assert_called_once_with(HOST, ("192.0.2.2", "192.0.2.3"), (), include_public=False)
 
+    def test_real_log_times_are_separate_from_the_scheduled_metric_minute(self):
+        self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
+        before = datetime.now(timezone.utc)
+        api = self.tick(1)
+        dns = self.diagnostic
+        times = [
+            before,
+            datetime.fromisoformat(api["emitted_at"]),
+            datetime.fromisoformat(dns["report"]["dns_started_at"]),
+            datetime.fromisoformat(dns["emitted_at"]),
+            datetime.now(timezone.utc),
+        ]
+        self.assertEqual(times, sorted(times))
+        for entry in (api, dns):
+            self.assertEqual(entry["_aws"]["Timestamp"], api["scheduled_minute"] * 60_000)
+
     def test_retry_success_is_a_failed_sample_without_an_alarm(self):
         self.request.side_effect = [FAILED, OK]
         entry = self.tick(1)
@@ -99,8 +115,7 @@ class HandlerTest(unittest.TestCase):
         ])
         self.assertTrue(self.diagnostic["report"]["origin"]["success"])
         self.assertEqual(entry["AlarmFailure"], 1)
-        self.assertNotIn("AuthorityFailure", self.diagnostic)
-        self.assertNotIn("_aws", self.diagnostic)
+        self.assertEqual(self.diagnostic["AuthorityFailure"], 1)
 
     def test_dns_diagnostic_exception_preserves_failed_sample_and_alarm(self):
         failure = CheckResult(OK.checked_at, 10, None, "DNS", "DNS")
@@ -120,16 +135,36 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(self.diagnostic["report"]["diagnostic_error"], "EOFError")
         self.assertNotIn("AuthorityFailure", self.diagnostic)
 
-    def test_dns_warning_preserves_api_success_and_can_clear_next_minute(self):
-        self.dns.return_value = {"authority": {"192.0.2.2": {"status": "REFUSED"}}}
+    def test_dns_recovers_while_api_still_fails_with_cached_negative_answer(self):
+        # 첫 분에는 기존 IP로 API가 열리고, 다음 분부터는 일반 조회만 계속 실패한다.
+        failure = CheckResult(OK.checked_at, 10, None, "DNS", "DNS")
+        # API 첫 요청과 재시도가 실패해도 IP를 직접 지정한 진단 요청은 성공한다.
+        self.request.side_effect = [OK] + [failure, failure, OK] * 2
+        self.dns.return_value = {"authority": {
+            "192.0.2.2": {"status": "NXDOMAIN"}, "192.0.2.3": {"status": "NXDOMAIN"},
+        }}
         entry = self.tick(5)
         self.assertEqual(self.diagnostic["AuthorityFailure"], 1)
         metrics = self.diagnostic["_aws"]["CloudWatchMetrics"][0]["Metrics"]
         self.assertEqual(metrics, [{"Name": "AuthorityFailure", "Unit": "Count"}])
         self.assertEqual((entry["CheckSuccess"], entry["AlarmFailure"]), (1, 0))
-        self.dns.return_value = {"authority": {"192.0.2.2": {"status": "OK"}}}
-        self.tick(6)
+        self.assertEqual(self.tick(6)["AlarmFailure"], 1)
+        self.assertEqual(self.diagnostic["AuthorityFailure"], 1)
+
+        # 권한 서버가 모두 정상으로 돌아와도 API 장애 신호는 그대로 남아야 한다.
+        self.dns.return_value = {"authority": {
+            "192.0.2.2": {"status": "OK"}, "192.0.2.3": {"status": "OK"},
+        }}
+        self.assertEqual(self.tick(7)["AlarmFailure"], 1)
         self.assertEqual(self.diagnostic["AuthorityFailure"], 0)
+        self.assertEqual(self.diagnostic["_aws"]["CloudWatchMetrics"][0]["Metrics"], metrics)
+
+    def test_partial_success_does_not_clear_dns_alarm(self):
+        self.dns.return_value = {"authority": {"192.0.2.2": {"status": "OK"}}}
+        self.assertEqual(self.tick(1)["CheckSuccess"], 1)
+        self.assertNotIn("AuthorityFailure", self.diagnostic)
+        self.assertNotIn("_aws", self.diagnostic)
+        self.assertIn("192.0.2.2", self.diagnostic["report"]["dns"]["authority"])
 
     def test_repeated_reservation_in_same_environment_does_not_add_samples(self):
         self.tick(1)

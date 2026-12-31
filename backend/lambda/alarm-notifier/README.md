@@ -109,9 +109,18 @@ JSON 한 줄로 남기며 webhook URL은 포함하지 않는다.
 
 | `event` | 필드 |
 | --- | --- |
-| `alarm_notification_sent` | `alarmName`, `environment`, `state` |
+| `alarm_notification_sent` | `alarmName`, `environment`, `state`, `stateChangedAt`, `snsPublishedAt`, `webhookStartedAt`, `webhookAcceptedAt` |
 | `alarm_notification_failed` | `alarmName`, `environment`, `status`(HTTP 상태, 네트워크 오류면 `null`), `error` |
 | `alarm_notification_failed` (알 수 없는 토픽) | `reason=unknown_topic`, `topicArn` |
+
+전송 성공 로그에서 아래 시각을 순서대로 비교하면 지연이 발생한 구간을 찾을 수 있다.
+
+| 시각 | 의미 |
+| --- | --- |
+| `stateChangedAt` | CloudWatch 경보 상태가 바뀐 시각. 일반 SNS 메시지이거나 전환 시각이 없으면 `null`이다. |
+| `snsPublishedAt` | SNS가 메시지를 발행한 시각. 이벤트에 시각이 없으면 `null`이다. |
+| `webhookStartedAt` | 알림 Lambda가 Slack으로 전송을 시작한 시각 |
+| `webhookAcceptedAt` | Slack의 성공 응답을 받은 시각. 채널에 표시되거나 사용자가 읽은 시각은 알 수 없다. |
 
 콘솔 알람 링크(`#alarmsV2:alarm/...`) 형식은 공식 문서에 명시돼 있지 않다. 런북을 따라 배포한 사람은
 Slack 메시지의 링크를 한 번 눌러 알람 화면이 열리는지 확인한다.
