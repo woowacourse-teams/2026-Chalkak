@@ -1,5 +1,6 @@
 package com.stonefive.chalkak.feature.home
 
+import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.AiReviewContent
 import com.stonefive.chalkak.domain.model.Banner
 import com.stonefive.chalkak.domain.model.Post
@@ -32,6 +33,7 @@ data class HomeUiState(
     val feedbackMessage: String? = null,
     val feedbackCanRequestAgain: Boolean = false,
     val hasUnreadNotifications: Boolean = false,
+    val pendingMessage: UiMessage? = null,
 )
 
 val HomeUiState.isInitialLoadComplete: Boolean

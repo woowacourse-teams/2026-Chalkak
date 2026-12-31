@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stonefive.chalkak.core.analytics.HomeInteraction
 import com.stonefive.chalkak.core.designsystem.component.bottombar.ChalkakBottomBarItem
+import com.stonefive.chalkak.core.ui.UiMessageEffect
 import com.stonefive.chalkak.domain.model.Post
 import java.time.LocalDate
 
@@ -64,6 +65,7 @@ fun HomeRoute(
             viewModel.onPause()
         }
     }
+    UiMessageEffect(uiState.pendingMessage, viewModel::onMessageShown)
     HomeScreen(
         uiState = uiState,
         onOpenPhotoUpload = onOpenPhotoUpload,

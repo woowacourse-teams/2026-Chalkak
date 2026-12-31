@@ -2,10 +2,14 @@ package com.stonefive.chalkak.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stonefive.chalkak.core.ui.UiMessage
+import com.stonefive.chalkak.domain.model.FailedPhotoUpload
 import com.stonefive.chalkak.domain.model.HomeFailure
 import com.stonefive.chalkak.domain.model.HomeQuery
 import com.stonefive.chalkak.domain.model.HomeResult
 import com.stonefive.chalkak.domain.model.NotificationResult
+import com.stonefive.chalkak.domain.model.PendingPhotoUpload
+import com.stonefive.chalkak.domain.model.PhotoUploadFailure
 import com.stonefive.chalkak.domain.model.PostCalendarItem
 import com.stonefive.chalkak.domain.model.PostSort
 import com.stonefive.chalkak.domain.model.PostStatus
@@ -19,6 +23,7 @@ import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.BannerRepository
 import com.stonefive.chalkak.domain.repository.NotificationRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
+import com.stonefive.chalkak.domain.repository.PhotoUploadQueueRepository
 import com.stonefive.chalkak.domain.repository.PostRepository
 import com.stonefive.chalkak.domain.repository.UploadedPostPhotoRepository
 import com.stonefive.chalkak.feature.aireview.AiReviewSession
@@ -55,6 +60,7 @@ class HomeViewModel(
     private val notificationRepository: NotificationRepository? = null,
     private val isAiReviewEnabled: () -> Boolean = { true },
     private val uploadedPhotoRepository: UploadedPostPhotoRepository? = null,
+    private val uploadQueueRepository: PhotoUploadQueueRepository? = null,
 ) : ViewModel() {
     @Inject
     constructor(
@@ -66,6 +72,7 @@ class HomeViewModel(
         notificationRepository: NotificationRepository,
         appConfigRepository: AppConfigRepository,
         uploadedPhotoRepository: UploadedPostPhotoRepository,
+        uploadQueueRepository: PhotoUploadQueueRepository,
     ) : this(
         repository = repository,
         uploadEntryRepository = uploadEntryRepository,
@@ -76,6 +83,7 @@ class HomeViewModel(
         // 만들 때 값을 붙잡지 않고 부를 때마다 지금 원격 설정을 읽는다.
         isAiReviewEnabled = { appConfigRepository.config.value.isAiReviewEnabled },
         uploadedPhotoRepository = uploadedPhotoRepository,
+        uploadQueueRepository = uploadQueueRepository,
     )
 
     private val _uiState = MutableStateFlow(HomeUiState(date = dateProvider()))
@@ -96,7 +104,14 @@ class HomeViewModel(
     private val _isReadyForInitialDisplay = MutableStateFlow(false)
     val isReadyForInitialDisplay: StateFlow<Boolean> = _isReadyForInitialDisplay.asStateFlow()
 
+    // 화면이 보여 준 실패. 기록을 지우지 못해도 이 화면에서는 다시 알리지 않는다.
+    private val shownFailureIds = mutableSetOf<String>()
+    private var announcedFailure: FailedPhotoUpload? = null
+    private var ownUploads = OwnUploads()
+    private var nextMessageId = 0L
+
     init {
+        observeUploadQueue()
         viewModelScope.launch {
             combine(sessionState, isPreloadingEnabled) { session, enabled -> session to enabled }
                 .collectLatest { (session, enabled) ->
@@ -124,6 +139,42 @@ class HomeViewModel(
                     }
                 }
         }
+    }
+
+    private fun observeUploadQueue() {
+        val repository = uploadQueueRepository ?: return
+        viewModelScope.launch {
+            combine(repository.queue, sessionState) { queue, session ->
+                val userId = (session as? UserSessionState.Authenticated)?.userId
+                OwnUploads(
+                    userId = userId,
+                    pending = queue.pending.filter { it.userId == userId },
+                    failures = queue.failures.filter { it.userId == userId },
+                )
+            }.collect(::onUploadsChanged)
+        }
+    }
+
+    private fun onUploadsChanged(uploads: OwnUploads) {
+        val previous = ownUploads
+        ownUploads = uploads
+        announceNextFailure()
+        // 로그인이 바뀐 경우는 홈을 처음부터 불러오므로 여기서는 같은 사용자의 업로드가 시작되거나 끝난 때만 본다.
+        if (previous.userId != uploads.userId || previous.pending == uploads.pending) return
+        if (!isPreloadingEnabled.value || !sessionState.value.canLoadHome()) return
+        uploads.pending.firstOrNull { it.topicDate == _uiState.value.date }?.let { upload ->
+            applyHero(HomeHeroState.ProcessingPhoto(upload.photoPath))
+        }
+        loadHome(reset = false)
+    }
+
+    // 실패는 한 번에 하나씩 토스트로 알린다.
+    private fun announceNextFailure() {
+        if (announcedFailure != null && announcedFailure in ownUploads.failures) return
+        val failure = ownUploads.failures.firstOrNull { it.id !in shownFailureIds }
+        announcedFailure = failure
+        val message = failure?.let { UiMessage.Toast(id = nextMessageId++, text = it.reason.toMessage()) }
+        _uiState.update { it.copy(pendingMessage = message) }
     }
 
     fun startPreloading() {
@@ -171,6 +222,19 @@ class HomeViewModel(
         aiReviewSession.onPause()
     }
 
+    fun onMessageShown(messageId: Long) {
+        val failure = announcedFailure ?: return
+        if (_uiState.value.pendingMessage
+                ?.id != messageId
+        ) {
+            return
+        }
+        shownFailureIds += failure.id
+        announcedFailure = null
+        announceNextFailure()
+        viewModelScope.launch { uploadQueueRepository?.onFailureShown(failure.id) }
+    }
+
     fun dismissFeedbackMessage() {
         aiReviewSession.dismissMessage()
     }
@@ -196,6 +260,8 @@ class HomeViewModel(
         if (!isAuthenticated) unreadNotificationsJob?.cancel()
         _uiState.value = state.copy(
             hasUnreadNotifications = isAuthenticated && _uiState.value.hasUnreadNotifications,
+            // 알릴 실패는 홈 내용과 따로 정한다(announceNextFailure).
+            pendingMessage = _uiState.value.pendingMessage,
         )
     }
 
@@ -385,20 +451,38 @@ class HomeViewModel(
             )
         }
         val todayRecord = records.firstOrNull { it.topicDate == date }
+        val uploadingPhoto = uploadingPhoto(date)
         val hero = if (todayRecord != null) {
             // 처리가 끝나 캘린더에 오면 서버 이미지를 쓰므로 보관 사진은 더 필요 없다.
             uploadedPhotoRepository?.clear()
             loadHero(todayRecord)
+        } else if (uploadingPhoto != null) {
+            // 아직 올리는 중이면 서버에 게시물이 없거나 오프라인이어도 이 기기의 사진을 보여 준다.
+            uploadingPhoto
         } else if (hasFailure) {
             HomeHeroState.Error
         } else {
             loadMissingHero(date)
         }
+        applyHero(hero)
+        if (isResumed) aiReviewSession.onResume()
+    }
+
+    private suspend fun uploadingPhoto(date: LocalDate): HomeHeroState.ProcessingPhoto? {
+        val userId = (sessionState.value as? UserSessionState.Authenticated)?.userId ?: return null
+        return uploadQueueRepository
+            ?.queue
+            ?.first()
+            ?.pending
+            ?.firstOrNull { it.userId == userId && it.topicDate == date }
+            ?.let { HomeHeroState.ProcessingPhoto(it.photoPath) }
+    }
+
+    private fun applyHero(hero: HomeHeroState) {
         // AI 리뷰는 승인된 사진만 대상이다. 승인 전에는 대상을 비우고(API 호출 없음) 안내만 보여 준다.
         val nextPostId = (hero as? HomeHeroState.Photo)?.takeUnless { it.isPending }?.postId
         aiReviewSession.setTarget(nextPostId)
         _uiState.update { it.copy(hero = hero, feedbackNotice = feedbackNoticeFor(hero)) }
-        if (isResumed) aiReviewSession.onResume()
     }
 
     private suspend fun loadHero(record: PostCalendarItem): HomeHeroState {
@@ -475,6 +559,20 @@ class HomeViewModel(
         internal const val FEEDBACK_POLL_WINDOW_MS = AiReviewSession.POLL_WINDOW_MS
         private const val BANNER_PAGE_SIZE = 10
     }
+}
+
+/** 지금 로그인한 사용자의 업로드. 로그인하지 않았으면 비어 있다. */
+private data class OwnUploads(
+    val userId: String? = null,
+    val pending: List<PendingPhotoUpload> = emptyList(),
+    val failures: List<FailedPhotoUpload> = emptyList(),
+)
+
+private fun PhotoUploadFailure.toMessage(): String = when (this) {
+    PhotoUploadFailure.TopicChanged -> "주제가 변경되어 전시할 수 없어요."
+    PhotoUploadFailure.AlreadyExhibited -> "이미 이 주제에 전시한 사진이 있어요."
+    PhotoUploadFailure.Unconfirmed -> "사진이 전시됐는지 확인하지 못했어요."
+    PhotoUploadFailure.Failed -> "전시를 완료하지 못했어요. 다시 시도해 주세요."
 }
 
 private fun UserSessionState.canLoadHome(): Boolean =
