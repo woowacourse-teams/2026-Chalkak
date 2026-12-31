@@ -94,7 +94,10 @@ def _process_record(sns: dict[str, Any]) -> None:
         alarm_name = alarm["AlarmName"]
         state = alarm.get("NewStateValue", "UNKNOWN")
 
+    webhook_started_at = datetime.now(timezone.utc).isoformat()
     _post(webhook_url, payload, alarm_name, environment)
+    # Slack 서버가 요청을 수락한 시각이다. 사용자가 메시지를 본 시각은 알 수 없다.
+    webhook_accepted_at = datetime.now(timezone.utc).isoformat()
     LOGGER.info(
         json.dumps(
             {
@@ -102,6 +105,10 @@ def _process_record(sns: dict[str, Any]) -> None:
                 "alarmName": alarm_name,
                 "environment": environment,
                 "state": state,
+                "stateChangedAt": alarm.get("StateChangeTime") if alarm else None,
+                "snsPublishedAt": sns.get("Timestamp"),
+                "webhookStartedAt": webhook_started_at,
+                "webhookAcceptedAt": webhook_accepted_at,
             }
         )
     )

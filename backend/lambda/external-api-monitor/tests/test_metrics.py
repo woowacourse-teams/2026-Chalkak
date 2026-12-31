@@ -73,3 +73,12 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(formulas["rate"], "100 * passed / total")
         self.assertEqual(formulas["failed"], "IF(total > 0, total - passed)")
         self.assertEqual(formulas["budget"], "IF(total > 0, FLOOR(total / 1000) - failed)")
+
+        # 관측률만 예정 횟수를 분모로 쓴다. 누락은 기존 5분 구간별 추정치를 그대로 쓴다.
+        self.assertEqual(summary["period"], 300)
+        self.assertFalse(summary["liveData"])
+        self.assertIn("${MonitoringStartEpoch}", formulas["sinceStart"])
+        self.assertEqual(formulas["gap"], "expected - filled")
+        self.assertEqual(formulas["missing"], "TIME_SERIES(SUM(IF(gap > 0, gap, 0)))")
+        self.assertEqual(formulas["planned"], "TIME_SERIES(SUM(expected))")
+        self.assertEqual(formulas["coverage"], "IF(planned > 0, 100 * (planned - missing) / planned)")

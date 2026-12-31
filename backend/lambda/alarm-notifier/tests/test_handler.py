@@ -1,6 +1,7 @@
 import json
 import unittest
 import urllib.error
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import handler
@@ -295,6 +296,25 @@ class LambdaHandlerTest(unittest.TestCase):
         )
 
         self.assertIn("error rate", posted(urlopen)[1]["blocks"][0]["text"]["text"])
+
+    @patch("handler.urllib.request.urlopen")
+    def test_recovery_log_separates_alarm_sns_and_webhook_times(self, urlopen) -> None:
+        message = alarm_message(NewStateValue="OK")
+        event = sns_event(DEV_TOPIC, json.dumps(message))
+        urlopen.return_value = ok_response()
+        before = datetime.now(timezone.utc)
+        with self.assertLogs(level="INFO") as logs:
+            handler.lambda_handler(event, None)
+
+        sent = json.loads(logs.records[0].getMessage())
+        self.assertEqual(sent["state"], "OK")
+        self.assertEqual(sent["stateChangedAt"], message["StateChangeTime"])
+        self.assertEqual(sent["snsPublishedAt"], event["Records"][0]["Sns"]["Timestamp"])
+        started = datetime.fromisoformat(sent["webhookStartedAt"])
+        accepted = datetime.fromisoformat(sent["webhookAcceptedAt"])
+        self.assertLessEqual(before, started)
+        self.assertLessEqual(started, accepted)
+        self.assertLessEqual(accepted, datetime.now(timezone.utc))
 
     @patch("handler.urllib.request.urlopen")
     def test_success_logs_sent_event_and_processes_every_record(self, urlopen) -> None:

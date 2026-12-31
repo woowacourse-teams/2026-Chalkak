@@ -182,13 +182,12 @@ Resources:
       AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
       OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
-  # ④ 캐시 덕분에 API가 열려도 권한 DNS 일부가 실패했으면 따로 경고한다.
-  # 매분 점검하되 API가 두 번 실패하거나 DNS 진단 결과가 없으면 별도 DNS 지표를 보내지 않는다.
+  # ④ API 접속과 권한 DNS의 회복 시점은 다를 수 있다. 권한 서버가 모두 정상이면 DNS 경보만 해제한다.
   AuthorityFailure:
     Type: AWS::CloudWatch::Alarm
     Condition: Live
     Properties:
-      AlarmDescription: !Sub '${Site} 권한 DNS 점검. /aws/lambda/${AWS::StackName} 로그에서 report.dns.authority를 확인하세요.'
+      AlarmDescription: !Sub '${Site} 권한 DNS 점검. OK는 권한 DNS 정상만 뜻합니다. API 접속은 별도 경보를 확인하세요. /aws/lambda/${AWS::StackName} 로그의 report.dns.authority 참고.'
       Namespace: Chalkak/ExternalApi
       MetricName: AuthorityFailure
       Dimensions:
@@ -237,6 +236,8 @@ Resources:
   #    17:22에 시작했다면 17:20~17:25 구간은 3회, 다음 구간은 5회가 기준이다.
   #    구간별 부족분만 더해 다른 구간의 중복 검사가 누락을 상쇄하지 않게 한다.
   # ⑤ 30일 전체를 조회할 수 있는 최소 단위는 5분이다. 집계 중인 구간은 제외한다(liveData: false).
+  # ⑥ 관측률 = (예정 횟수 - 미관측 추정 횟수) / 예정 횟수. 시작 전에는 표시하지 않는다.
+  #    10회 중 5회만 검사해 모두 성공했다면 가용성은 100%, 관측률은 50%다.
   Dashboard:
     Type: AWS::CloudWatch::Dashboard
     Condition: Live
@@ -250,7 +251,7 @@ Resources:
             {
               "type": "text", "x": 0, "y": 0, "width": 24, "height": 3,
               "properties": {
-                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n기본 기간은 최근 30일입니다. 매분 첫 요청만 집계합니다. **남은 허용 실패가 음수이면 목표 미달**입니다.\n완료된 5분 구간을 표시하므로 최신 검사는 늦게 반영됩니다. 미관측에는 운영 시작 후 의도적으로 검사를 중지한 시간도 포함됩니다."
+                "markdown": "## ${Site} · 외부 API 가용성 목표 99.9%\n최근 30일 기준입니다. **가용성**은 기록된 첫 요청의 성공률이고 **관측률**은 예정된 검사 중 기록이 남은 비율입니다.\n완료된 5분 구간만 집계합니다. 계획된 중지도 미관측에 포함합니다. 남은 허용 실패가 음수이면 목표 미달입니다."
               }
             },
             {
@@ -265,6 +266,7 @@ Resources:
                   [{"id":"total","expression":"TIME_SERIES(SUM(checks))","visible":false}],
                   [{"id":"passed","expression":"TIME_SERIES(SUM(successes))","visible":false}],
                   [{"id":"rate","expression":"100 * passed / total","label":"가용성 (%)"}],
+                  [{"id":"coverage","expression":"IF(planned > 0, 100 * (planned - missing) / planned)","label":"관측률 추정 (%)"}],
                   [{"id":"valid","expression":"IF(total > 0, total)","label":"유효 검사 (회)"}],
                   [{"id":"failed","expression":"IF(total > 0, total - passed)","label":"실패 (회)"}],
                   [{"id":"budget","expression":"IF(total > 0, FLOOR(total / 1000) - failed)","label":"남은 허용 실패 (회)"}],
@@ -272,6 +274,7 @@ Resources:
                   [{"id":"filled","expression":"FILL(checks, 0)","visible":false}],
                   [{"id":"sinceStart","expression":"FLOOR((EPOCH(filled) + PERIOD(checks) - ${MonitoringStartEpoch}) / 60)","visible":false}],
                   [{"id":"expected","expression":"IF(sinceStart > 0, IF(sinceStart < PERIOD(checks) / 60, sinceStart, PERIOD(checks) / 60), 0)","visible":false}],
+                  [{"id":"planned","expression":"TIME_SERIES(SUM(expected))","visible":false}],
                   [{"id":"gap","expression":"expected - filled","visible":false}],
                   [{"id":"missing","expression":"TIME_SERIES(SUM(IF(gap > 0, gap, 0)))","label":"미관측 추정 (회)"}]
                 ]
