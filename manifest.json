@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_commit": "92d27d33f0338b6096bc665bbd7a3264008749ce",
+  "source_commit": "2898f8634033bd466d0eb77ee0f7eadaa2c16bfa",
   "version": "8a5ca2c998985d40fc2c4206db159b525faaadd60c18b0d7e91afbd13ef15f99",
   "files": {
     ".agents/skills/business-rules/SKILL.md": "967c6d50de567d4bb7e7b52dc83b5096fb6bd670f77d697466804acff6181f54",
