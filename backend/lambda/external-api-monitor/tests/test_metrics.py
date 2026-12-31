@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -10,6 +11,7 @@ from api_checker import CheckResult
 from metrics import NAMESPACE, log_check
 
 NOW = 30_000_000  # 테스트 기준 시각을 분으로 표시
+TEMPLATE = Path(__file__).resolve().parents[1] / "monitoring.yaml"
 OK = CheckResult("2026-12-29T01:00:00Z", 40, 200, None, None)
 FAILED = CheckResult(OK.checked_at, 5000, None, "TIMEOUT", "TCP")
 
@@ -42,10 +44,25 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(entry["kind"], "api_drill")
         self.assertNotIn("_aws", entry)
 
+    def test_api_and_dns_alarms_evaluate_one_failure_in_three_minutes_independently(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        for name, metric in (("ApiFailure", "AlarmFailure"), ("AuthorityFailure", "AuthorityFailure")):
+            with self.subTest(alarm=name):
+                # 다른 경보의 설정으로 테스트가 통과하지 않도록 해당 리소스만 확인한다.
+                section = template.split(f"\n  {name}:\n", 1)[1]
+                alarm = re.split(r"\n  \w+:\n", section, maxsplit=1)[0]
+                settings = {line.partition("#")[0].strip() for line in alarm.splitlines()}
+                self.assertIn(f"MetricName: {metric}", settings)
+                self.assertIn("Period: 60", settings)
+                self.assertIn("EvaluationPeriods: 3", settings)
+                self.assertIn("DatapointsToAlarm: 1", settings)
+                self.assertIn("ComparisonOperator: GreaterThanOrEqualToThreshold", settings)
+                self.assertIn("Threshold: 1", settings)
+                self.assertIn("TreatMissingData: ignore", settings)
+
     def test_aggregate_uses_total_successes_and_observed_samples_from_the_same_site(self):
         # CloudFormation이 치환하는 이름만 예시 값으로 바꿔 대시보드 JSON을 읽는다.
-        template = Path(__file__).resolve().parents[1] / "monitoring.yaml"
-        body = template.read_text(encoding="utf-8").split("DashboardBody: !Sub |", 1)[1]
+        body = TEMPLATE.read_text(encoding="utf-8").split("DashboardBody: !Sub |", 1)[1]
         body = body.replace("${Site}", "seoul").replace("${AWS::Region}", "ap-northeast-2")
         dashboard, _ = json.JSONDecoder().raw_decode(body.lstrip())
         self.assertEqual(dashboard["start"], "-P30D")

@@ -182,12 +182,17 @@ Resources:
       AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
       OKActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
-  # ④ API 접속과 권한 DNS의 회복 시점은 다를 수 있다. 권한 서버가 모두 정상이면 DNS 경보만 해제한다.
+  # ④ 권한 DNS는 API와 따로 평가한다. 캐시 때문에 한쪽만 먼저 회복될 수 있다.
+  # 매분 한 곳이라도 오류면 1, 모든 권한 서버가 정상이면 0이다. 판단할 수 없으면 값을 보내지 않는다.
+  # 실패와 정상이 번갈아 나올 때마다 복구 알림이 발송되지 않도록 최근 세 구간을 본다.
   AuthorityFailure:
     Type: AWS::CloudWatch::Alarm
     Condition: Live
     Properties:
-      AlarmDescription: !Sub '${Site} 권한 DNS 점검. OK는 권한 DNS 정상만 뜻합니다. API 접속은 별도 경보를 확인하세요. /aws/lambda/${AWS::StackName} 로그의 report.dns.authority 참고.'
+      AlarmDescription: !Sub >-
+        ${Site} 권한 DNS 점검. ALARM은 이 지점에서 권한 DNS 조회에 실패했거나 예상과 다른 답을 받았다는 뜻입니다.
+        검사 지점의 네트워크도 확인하세요. OK는 권한 DNS 점검만 정상이라는 뜻입니다.
+        API 접속 상태는 별도 경보를, 서버별 응답은 /aws/lambda/${AWS::StackName} 로그의 report.dns.authority를 확인하세요.
       Namespace: Chalkak/ExternalApi
       MetricName: AuthorityFailure
       Dimensions:
@@ -195,10 +200,13 @@ Resources:
           Value: !Ref Site
       Statistic: Maximum
       Period: 60
-      EvaluationPeriods: 1
+      # 최근 1분 구간 3개 중 1개만 실패해도 경보를 켠다. 실패를 3번 기다리지 않는다.
+      EvaluationPeriods: 3
       DatapointsToAlarm: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       Threshold: 1
+      # 매분 결과가 있다면 1 → 0 → 1 → 0 → 0 → 0 중 마지막 0에서만 경보가 풀린다.
+      # 결과가 빠지면 이전 표본을 쓸 수 있다. 평가할 표본이 부족하면 기존 상태를 유지한다.
       TreatMissingData: ignore
       ActionsEnabled: !If [Notify, true, false]
       AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
