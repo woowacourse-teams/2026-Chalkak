@@ -22,6 +22,8 @@ import com.stonefive.chalkak.core.share.SharedImageImporter
 import com.stonefive.chalkak.core.share.restoreFrom
 import com.stonefive.chalkak.core.share.saveTo
 import com.stonefive.chalkak.core.share.sharedImageUriOf
+import com.stonefive.chalkak.core.trace.SplashWaitTrace
+import com.stonefive.chalkak.core.trace.StartupSection
 import com.stonefive.chalkak.di.PushDeviceRegistrar
 import com.stonefive.chalkak.feature.home.HomeViewModel
 import com.stonefive.chalkak.feature.versiongate.VersionGateStatus
@@ -71,17 +73,21 @@ class MainActivity : ComponentActivity() {
             pendingNotificationNavigation.restoreFrom(savedInstanceState)
             pendingSharedPhoto.restoreFrom(savedInstanceState)
         }
+        val splashWaitTrace = SplashWaitTrace()
         splashScreen.setKeepOnScreenCondition {
-            when (versionGateViewModel.uiState.value.status) {
-                VersionGateStatus.Checking -> true
+            val waitingFor = when (versionGateViewModel.uiState.value.status) {
+                VersionGateStatus.Checking -> StartupSection.SPLASH_VERSION_CHECK
 
-                VersionGateStatus.Accessible -> !homeViewModel.isReadyForInitialDisplay.value
+                VersionGateStatus.Accessible ->
+                    StartupSection.SPLASH_HOME_DATA.takeUnless { homeViewModel.isReadyForInitialDisplay.value }
 
                 VersionGateStatus.CheckFailed,
                 VersionGateStatus.UpdateRequired,
                 VersionGateStatus.UpdateInProgress,
-                -> false
+                -> null
             }
+            splashWaitTrace.waitFor(waitingFor)
+            waitingFor != null
         }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(

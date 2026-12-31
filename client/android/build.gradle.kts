@@ -7,6 +7,8 @@ buildscript {
 
 plugins {
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.test) apply false
+    alias(libs.plugins.baselineprofile) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ktlint)
@@ -17,9 +19,9 @@ plugins {
 }
 
 tasks.named("ktlintCheck") {
-    dependsOn(":app:ktlintCheck")
+    dependsOn(":app:ktlintCheck", ":baselineprofile:ktlintCheck")
 }
 
 tasks.named("ktlintFormat") {
-    dependsOn(":app:ktlintFormat")
+    dependsOn(":app:ktlintFormat", ":baselineprofile:ktlintFormat")
 }
