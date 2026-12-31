@@ -1,0 +1,32 @@
+services:
+  backend:
+    image: ${CHALKAK_BACKEND_IMAGE:?backend image is required}
+    container_name: chalkak-club-dev-backend
+    restart: unless-stopped
+    stop_grace_period: 40s
+    env_file:
+      - path: application.env
+        format: raw
+      - postgres.env
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      DB_PORT: 5432
+      SERVER_PORT: 8080
+      AWS_EC2_METADATA_DISABLED: "true"
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65.0
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 1536m
+    cpus: 2
+    logging:
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks: [database]
+
+networks:
+  database:
+    external: true
+    name: chalkak-dev_default
