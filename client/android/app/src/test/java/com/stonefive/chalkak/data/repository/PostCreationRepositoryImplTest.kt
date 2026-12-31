@@ -26,7 +26,6 @@ import com.stonefive.chalkak.domain.model.photoedit.PhotoFilter
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -45,21 +44,19 @@ class PostCreationRepositoryImplTest {
     private val uploader = FakePostImageUploader(events)
     private val requestedDate = LocalDate.of(2026, 8, 29)
     private val topic = Topic("topic-id", "바다", requestedDate)
-    private var nowNanos = 0L
     private val repository = PostCreationRepositoryImpl(
         remoteDataSource = remote,
         topicRemoteDataSource = topicRemote,
         imageEncoder = encoder,
         imageUploader = uploader,
-        nanoTime = { nowNanos },
     )
 
     @Test
-    fun `사진 선택 시 정책과 인코딩만 실행하고 제출 시 PUT과 게시물을 생성한다`() = runTest {
+    fun `사진 선택 시 인코딩만 실행하고 제출 시 정책 발급과 PUT과 게시물 생성을 한다`() = runTest {
         val topicResult = repository.getCreationTopic(requestedDate)
         val preparation = prepare()
 
-        assertEquals(listOf("topic:$requestedDate", "upload-policy", "encode:content://photo/1:5242880"), events)
+        assertEquals(listOf("topic:$requestedDate", "encode:content://photo/1:5242880"), events)
         assertTrue(encoder.lastFile?.exists() == true)
         assertTrue(uploader.calls.isEmpty())
         assertTrue(remote.createdTitles.isEmpty())
@@ -80,8 +77,8 @@ class PostCreationRepositoryImplTest {
         assertEquals(
             listOf(
                 "topic:$requestedDate",
-                "upload-policy",
                 "encode:content://photo/1:5242880",
+                "upload-policy",
                 "put:image/webp",
                 "create:topic-id:upload-id:null",
             ),
@@ -89,6 +86,77 @@ class PostCreationRepositoryImplTest {
         )
         assertArrayEquals(byteArrayOf(1, 2, 3), uploader.uploadedBytes)
         assertFalse(encoder.lastFile?.exists() == true)
+    }
+
+    @Test
+    fun `업로드 URL을 받지 않고 사진을 인코딩한다`() = runTest {
+        // Given URL 발급이 네트워크 오류를 내는 서버
+        // When  사진을 준비한다
+        // Then  준비 성공, URL 발급 요청 0번, 인코더 최대 크기 5,242,880
+        remote.uploadPolicyResult = ApiResult.Failure(ApiError.Network)
+
+        val result = repository.prepareImage("content://photo/1", PhotoEdit())
+
+        assertTrue("준비 결과: $result", result is PostImagePreparationResult.Success)
+        assertEquals(0, remote.calls.count { it == "upload-policy" })
+        assertEquals(listOf("encode:content://photo/1:5242880"), encoder.calls)
+    }
+
+    @Test
+    fun `전시하면 URL을 발급받아 올리고 게시물을 만든다`() = runTest {
+        // Given 준비된 사진
+        // When  게시물을 만든다
+        // Then  URL 발급 → PUT → 게시물 생성 순서로 1번씩
+        val preparation = prepare()
+        events.clear()
+
+        repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed)
+
+        assertEquals(
+            listOf("upload-policy", "put:image/webp", "create:topic-id:upload-id:제목"),
+            events,
+        )
+    }
+
+    @Test
+    fun `서버 최대 크기가 준비된 파일보다 작으면 다시 인코딩한다`() = runTest {
+        // Given 300바이트로 준비된 파일, maxBytes 200인 서버
+        // When  게시물을 만든다
+        // Then  최대 200으로 다시 인코딩한 파일을 올린다
+        encoder.fileByteResults += ByteArray(300)
+        encoder.fileByteResults += ByteArray(200)
+        val preparation = prepare()
+        remote.uploadPolicyResult = ApiResult.Success(uploadPolicy(maxBytes = 200))
+
+        repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed)
+
+        assertEquals(
+            listOf("encode:content://photo/1:5242880", "encode:content://photo/1:200"),
+            encoder.calls,
+        )
+        assertEquals(200, uploader.uploadedBytes.size)
+    }
+
+    @Test
+    fun `앱을 새로 시작하면 이전 실행이 남긴 준비 파일만 지운다`() {
+        // Given 준비 폴더와 그 옆 폴더에 이전 실행이 남긴 파일이 하나씩 있다
+        // When  저장소를 새로 만든다
+        // Then  준비 폴더의 파일은 없고 옆 폴더의 파일은 남는다
+        val root = Files.createTempDirectory("no-backup").toFile()
+        val preparedDirectory = File(root, "prepared").apply { mkdirs() }
+        val leftover = File(preparedDirectory, "post-upload-1.webp").apply { writeBytes(byteArrayOf(1)) }
+        val other = File(File(root, "other").apply { mkdirs() }, "keep.webp").apply { writeBytes(byteArrayOf(1)) }
+
+        PostCreationRepositoryImpl(
+            remoteDataSource = remote,
+            topicRemoteDataSource = topicRemote,
+            imageEncoder = encoder,
+            imageUploader = uploader,
+            preparedImageDirectory = preparedDirectory,
+        )
+
+        assertFalse("이전 실행의 준비 파일이 남아 있다", leftover.exists())
+        assertTrue(other.exists())
     }
 
     @Test
@@ -204,16 +272,17 @@ class PostCreationRepositoryImplTest {
     }
 
     @Test
-    fun `업로드 정책 실패 시 인코더를 호출하지 않는다`() = runTest {
+    fun `업로드 정책 실패 시 PUT을 호출하지 않고 준비 파일을 삭제한다`() = runTest {
+        val preparation = prepare()
         remote.uploadPolicyResult = ApiResult.Failure(ApiError.Http(400, "BUSINESS_ERROR"))
 
         assertEquals(
-            PostImagePreparationResult.Failure(PostCreationFailure.UploadRejected),
-            repository.prepareImage("content://photo/1", PhotoEdit()),
+            PostCreationResult.Failure(PostCreationFailure.UploadRejected),
+            repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed),
         )
         assertEquals(listOf("upload-policy"), remote.calls)
-        assertTrue(encoder.calls.isEmpty())
         assertTrue(uploader.calls.isEmpty())
+        assertFalse(encoder.lastFile?.exists() == true)
     }
 
     @Test
@@ -339,39 +408,39 @@ class PostCreationRepositoryImplTest {
     }
 
     @Test
-    fun `WebP가 아닌 Content-Type 정책은 인코딩 전에 거절한다`() = runTest {
+    fun `WebP가 아닌 Content-Type 정책은 PUT 전에 거절한다`() = runTest {
+        val preparation = prepare()
         remote.uploadPolicyResult = ApiResult.Success(uploadPolicy(contentType = "image/png"))
 
         assertEquals(
-            PostImagePreparationResult.Failure(PostCreationFailure.InvalidResponse),
-            repository.prepareImage("content://photo/1", PhotoEdit()),
+            PostCreationResult.Failure(PostCreationFailure.InvalidResponse),
+            repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed),
         )
-        assertTrue(encoder.calls.isEmpty())
+        assertTrue(uploader.calls.isEmpty())
+        assertTrue(remote.createdTitles.isEmpty())
     }
 
     @Test
-    fun `만료된 PUT URL은 새 정책을 발급하고 호환되는 준비 파일을 재사용한다`() = runTest {
+    fun `제출할 때 정책을 한 번 발급하고 크기가 맞는 준비 파일을 그대로 올린다`() = runTest {
         val preparation = prepare()
         remote.uploadPolicyResults += ApiResult.Success(uploadPolicy(uploadId = "upload-id-2"))
-        nowNanos = TimeUnit.SECONDS.toNanos(295)
 
         val result = repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed)
 
         assertTrue(result is PostCreationResult.Success)
-        assertEquals(2, remote.calls.count { it == "upload-policy" })
+        assertEquals(1, remote.calls.count { it == "upload-policy" })
         assertEquals(1, encoder.calls.size)
         assertTrue(remote.calls.contains("create:topic-id:upload-id-2:제목"))
     }
 
     @Test
-    fun `새 정책 제한이 더 작으면 원본 URI를 다시 인코딩한다`() = runTest {
+    fun `제출할 때 받은 정책 제한이 더 작으면 원본 URI를 다시 인코딩한다`() = runTest {
         encoder.fileByteResults += byteArrayOf(1, 2, 3)
         encoder.fileByteResults += byteArrayOf(1, 2)
         val preparation = prepare()
         remote.uploadPolicyResults += ApiResult.Success(
             uploadPolicy(uploadId = "upload-id-2", maxBytes = 2),
         )
-        nowNanos = TimeUnit.SECONDS.toNanos(295)
 
         val result = repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed)
 
@@ -393,7 +462,7 @@ class PostCreationRepositoryImplTest {
     }
 
     @Test
-    fun `URL 만료 후 다시 인코딩할 때도 편집 내용을 적용한다`() = runTest {
+    fun `제출할 때 다시 인코딩해도 편집 내용을 적용한다`() = runTest {
         val edit = PhotoEdit(quarterTurns = 1, filter = PhotoFilter.Mono)
         encoder.fileByteResults += byteArrayOf(1, 2, 3)
         encoder.fileByteResults += byteArrayOf(1, 2)
@@ -401,7 +470,6 @@ class PostCreationRepositoryImplTest {
         remote.uploadPolicyResults += ApiResult.Success(
             uploadPolicy(uploadId = "upload-id-2", maxBytes = 2),
         )
-        nowNanos = TimeUnit.SECONDS.toNanos(295)
 
         val result = repository.createPost(preparation, "제목", null, topic, InstagramConsent.NotAgreed)
 
@@ -443,7 +511,6 @@ class PostCreationRepositoryImplTest {
         topicRemoteDataSource = topicRemote,
         imageEncoder = encoder,
         imageUploader = uploader,
-        nanoTime = { nowNanos },
         uploadedPhotoStore = store,
     )
 

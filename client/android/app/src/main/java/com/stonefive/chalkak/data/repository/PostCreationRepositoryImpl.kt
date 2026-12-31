@@ -26,7 +26,6 @@ import com.stonefive.chalkak.domain.repository.PostCreationRepository
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
 
 class PostCreationRepositoryImpl(
@@ -34,11 +33,16 @@ class PostCreationRepositoryImpl(
     private val topicRemoteDataSource: TopicRemoteDataSource,
     private val imageEncoder: PostImageEncoder,
     private val imageUploader: PostImageUploader,
-    private val nanoTime: () -> Long = System::nanoTime,
     private val uploadedPhotoStore: UploadedPostPhotoStore? = null,
+    preparedImageDirectory: File? = null,
 ) : PostCreationRepository {
     private val preparedImages = mutableMapOf<String, PreparedImage>()
     private val preparedImagesLock = Any()
+
+    // 준비 목록은 메모리에만 있다. 앱 프로세스가 새로 시작해 이 저장소가 만들어지면 이전 실행이 남긴 파일을 지운다.
+    init {
+        preparedImageDirectory?.deleteRecursively()
+    }
 
     override fun getCachedCreationTopic(topicDate: LocalDate): Topic? =
         topicRemoteDataSource.getCachedTopic(topicDate)?.toTopicOrNull(topicDate)
@@ -63,20 +67,14 @@ class PostCreationRepositoryImpl(
         imageUri: String,
         edit: PhotoEdit,
     ): PostImagePreparationResult {
-        val policyRequestStartedAtNanos = nanoTime()
-        val upload = when (val result = issueUploadPolicy()) {
-            is UploadPolicyResult.Success -> result.value
-            is UploadPolicyResult.Failure -> return PostImagePreparationResult.Failure(result.reason)
-        }
-
         var file: File? = null
         var retained = false
         return try {
-            file = when (val result = imageEncoder.encode(imageUri, upload.maxBytes, edit)) {
+            file = when (val result = imageEncoder.encode(imageUri, MAX_IMAGE_BYTES, edit)) {
                 is PostImageEncodeResult.Success -> result.file
                 else -> return PostImagePreparationResult.Failure(PostCreationFailure.ImagePreparationFailed)
             }
-            if (!file.isFile || file.length() !in 1..upload.maxBytes) {
+            if (!file.isFile || file.length() !in 1..MAX_IMAGE_BYTES) {
                 return PostImagePreparationResult.Failure(PostCreationFailure.ImagePreparationFailed)
             }
 
@@ -85,11 +83,6 @@ class PostCreationRepositoryImpl(
                 sourceUri = imageUri,
                 edit = edit,
                 file = file,
-                upload = upload,
-                uploadUrlExpiresAtNanos = uploadUrlExpiryNanos(
-                    requestStartedAtNanos = policyRequestStartedAtNanos,
-                    expiresInSeconds = upload.expiresInSeconds,
-                ),
             )
             synchronized(preparedImagesLock) {
                 preparedImages[preparation.id] = preparedImage
@@ -124,32 +117,26 @@ class PostCreationRepositoryImpl(
             preparedImages.remove(preparation.id)
         } ?: return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
 
-        var upload = preparedImage.upload
         var uploadFile = preparedImage.file
         return try {
-            if (nanoTime() >= preparedImage.uploadUrlExpiresAtNanos) {
-                upload = when (val result = issueUploadPolicy()) {
-                    is UploadPolicyResult.Success -> result.value
-                    is UploadPolicyResult.Failure -> return PostCreationResult.Failure(result.reason)
+            // 5분짜리 PUT URL이 글 쓰는 시간에 줄지 않도록 올리기 직전에 발급받는다.
+            val upload = when (val result = issueUploadPolicy()) {
+                is UploadPolicyResult.Success -> result.value
+                is UploadPolicyResult.Failure -> return PostCreationResult.Failure(result.reason)
+            }
+            if (uploadFile.length() !in 1..upload.maxBytes) {
+                val replacement = when (
+                    val result = imageEncoder.encode(
+                        preparedImage.sourceUri,
+                        upload.maxBytes,
+                        preparedImage.edit,
+                    )
+                ) {
+                    is PostImageEncodeResult.Success -> result.file
+                    else -> return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
                 }
-                if (uploadFile.length() !in 1..upload.maxBytes) {
-                    val replacement = when (
-                        val result = imageEncoder.encode(
-                            preparedImage.sourceUri,
-                            upload.maxBytes,
-                            preparedImage.edit,
-                        )
-                    ) {
-                        is PostImageEncodeResult.Success -> result.file
-                        else -> return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
-                    }
-                    if (!replacement.isFile || replacement.length() !in 1..upload.maxBytes) {
-                        replacement.delete()
-                        return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
-                    }
-                    uploadFile.delete()
-                    uploadFile = replacement
-                }
+                uploadFile.delete()
+                uploadFile = replacement
             }
 
             if (!uploadFile.isFile || uploadFile.length() !in 1..upload.maxBytes) {
@@ -209,7 +196,6 @@ class PostCreationRepositoryImpl(
             )
         } finally {
             uploadFile.delete()
-            if (uploadFile != preparedImage.file) preparedImage.file.delete()
         }
     }
 
@@ -222,26 +208,6 @@ class PostCreationRepositoryImpl(
             return UploadPolicyResult.Failure(PostCreationFailure.InvalidResponse)
         }
         return UploadPolicyResult.Success(upload)
-    }
-
-    private fun uploadUrlExpiryNanos(
-        requestStartedAtNanos: Long,
-        expiresInSeconds: Long,
-    ): Long {
-        val usableSeconds = (expiresInSeconds - EXPIRY_SAFETY_SECONDS).coerceAtLeast(0)
-        val duration = if (usableSeconds > Long.MAX_VALUE / NANOS_PER_SECOND) {
-            Long.MAX_VALUE
-        } else {
-            TimeUnit.SECONDS.toNanos(usableSeconds)
-        }
-        return if (
-            duration == Long.MAX_VALUE ||
-            requestStartedAtNanos > Long.MAX_VALUE - duration
-        ) {
-            Long.MAX_VALUE
-        } else {
-            requestStartedAtNanos + duration
-        }
     }
 
     private fun String?.normalizedTitle(): String? = takeIf { !it.isNullOrBlank() }
@@ -317,8 +283,6 @@ class PostCreationRepositoryImpl(
         val sourceUri: String,
         val edit: PhotoEdit,
         val file: File,
-        val upload: PostImageUploadResponse,
-        val uploadUrlExpiresAtNanos: Long,
     )
 
     private sealed interface UploadPolicyResult {
@@ -329,9 +293,10 @@ class PostCreationRepositoryImpl(
 
     private companion object {
         const val ALREADY_SUBMITTED_MESSAGE = "이미 해당 주제에 게시물을 작성했습니다."
-        const val EXPIRY_SAFETY_SECONDS = 5L
         const val HTTP_UNAUTHORIZED = 401
-        const val NANOS_PER_SECOND = 1_000_000_000L
+
+        // 서버 업로드 정책의 최대 크기(5 MiB). 정책을 받기 전에 인코딩할 때 쓴다.
+        const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
         const val TOPIC_NOT_OPEN_MESSAGE = "현재 게시물을 작성할 수 없는 주제입니다."
     }
 }
