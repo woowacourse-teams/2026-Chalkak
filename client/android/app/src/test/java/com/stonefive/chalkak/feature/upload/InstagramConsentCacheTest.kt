@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.stonefive.chalkak.MainDispatcherRule
 import com.stonefive.chalkak.core.designsystem.component.input.input
 import com.stonefive.chalkak.domain.model.InstagramConsent
+import com.stonefive.chalkak.domain.model.PostSubmissionResult
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import java.time.LocalDate
@@ -101,13 +102,7 @@ class InstagramConsentCacheTest {
         model.onAction(PhotoUploadUiAction.SubmitClicked)
         advanceUntilIdle()
         assertEquals(emptyList<Pair<String, InstagramConsent>>(), cache.saved)
-        posts.result = com.stonefive.chalkak.domain.model.PostCreationResult.Success(
-            com.stonefive.chalkak.domain.model.PostCreation(
-                "post",
-                posts.defaultTopic,
-                com.stonefive.chalkak.domain.model.PostModerationStatus.VALIDATING,
-            ),
-        )
+        posts.result = PostSubmissionResult.Enqueued
         cache.failSave = true
         model.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(false))
         model.onAction(PhotoUploadUiAction.SubmitClicked)
@@ -162,13 +157,7 @@ class InstagramConsentCacheTest {
         val cache = FakeInstagramConsentPreferences()
         val posts = FakePostCreationRepository().apply {
             await = CompletableDeferred()
-            result = com.stonefive.chalkak.domain.model.PostCreationResult.Success(
-                com.stonefive.chalkak.domain.model.PostCreation(
-                    "post",
-                    defaultTopic,
-                    com.stonefive.chalkak.domain.model.PostModerationStatus.VALIDATING,
-                ),
-            )
+            result = PostSubmissionResult.Enqueued
         }
         val session = MutableStateFlow<UserSessionState>(UserSessionState.Authenticated("user-a"))
         val model = PhotoUploadViewModel(
@@ -180,12 +169,12 @@ class InstagramConsentCacheTest {
         )
         model.onImageSelected("content://photo")
         model.onAction(PhotoUploadUiAction.InstagramUploadAgreedChanged(true))
-        model.instagramIdState.input("account-a")
+        model.instagramIdState.input("account.a")
         model.onAction(PhotoUploadUiAction.SubmitClicked)
         session.value = UserSessionState.Authenticated("user-b")
         posts.await!!.complete(Unit)
         advanceUntilIdle()
-        assertEquals(listOf("user-a" to InstagramConsent(true, "account-a")), cache.saved)
+        assertEquals(listOf("user-a" to InstagramConsent(true, "account.a")), cache.saved)
     }
 
     private fun model(

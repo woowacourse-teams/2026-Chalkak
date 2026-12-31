@@ -1,5 +1,6 @@
 package com.stonefive.chalkak.data.remote.post
 
+import com.stonefive.chalkak.data.remote.isTransientHttpStatus
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -25,10 +26,11 @@ class OkHttpPostImageUploader(private val client: OkHttpClient) : PostImageUploa
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    PostImageUploadResult.Success
-                } else {
-                    PostImageUploadResult.Rejected
+                when {
+                    response.isSuccessful -> PostImageUploadResult.Success
+                    response.code == HTTP_FORBIDDEN -> PostImageUploadResult.Forbidden
+                    isTransientHttpStatus(response.code) -> PostImageUploadResult.Unavailable
+                    else -> PostImageUploadResult.Rejected
                 }
             }
         } catch (error: CancellationException) {
@@ -38,5 +40,9 @@ class OkHttpPostImageUploader(private val client: OkHttpClient) : PostImageUploa
         } catch (_: IOException) {
             PostImageUploadResult.NetworkFailure
         }
+    }
+
+    private companion object {
+        const val HTTP_FORBIDDEN = 403
     }
 }

@@ -52,3 +52,10 @@ fun LocalSession.toUserSessionState(): UserSessionState = when (this) {
     is LocalSession.Authenticated -> UserSessionState.Authenticated(credentials.userId)
     is LocalSession.ReauthenticationRequired -> UserSessionState.ReauthenticationRequired(userId)
 }
+
+/** 로그인했거나 로그인이 만료된 계정의 ID. */
+fun LocalSession.userIdOrNull(): String? = when (this) {
+    is LocalSession.Authenticated -> credentials.userId
+    is LocalSession.ReauthenticationRequired -> userId
+    LocalSession.Loading, LocalSession.SignedOut, LocalSession.Guest -> null
+}

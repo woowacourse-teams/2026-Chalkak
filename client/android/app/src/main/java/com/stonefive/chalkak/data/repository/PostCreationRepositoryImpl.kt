@@ -2,41 +2,31 @@ package com.stonefive.chalkak.data.repository
 
 import com.stonefive.chalkak.data.post.PostImageEncodeResult
 import com.stonefive.chalkak.data.post.PostImageEncoder
-import com.stonefive.chalkak.data.post.UploadedPostPhotoStore
 import com.stonefive.chalkak.data.remote.ApiError
 import com.stonefive.chalkak.data.remote.ApiResult
-import com.stonefive.chalkak.data.remote.post.INVALID_INSTAGRAM_ID_MESSAGE
-import com.stonefive.chalkak.data.remote.post.PostCreationRemoteDataSource
-import com.stonefive.chalkak.data.remote.post.PostImageUploadResult
-import com.stonefive.chalkak.data.remote.post.PostImageUploader
-import com.stonefive.chalkak.data.remote.post.model.PostImageUploadResponse
 import com.stonefive.chalkak.data.remote.topic.TopicRemoteDataSource
 import com.stonefive.chalkak.data.remote.topic.model.TopicResponse
+import com.stonefive.chalkak.data.upload.PhotoUploadQueueRepositoryImpl
 import com.stonefive.chalkak.domain.model.InstagramConsent
-import com.stonefive.chalkak.domain.model.PostCreation
 import com.stonefive.chalkak.domain.model.PostCreationFailure
-import com.stonefive.chalkak.domain.model.PostCreationResult
 import com.stonefive.chalkak.domain.model.PostCreationTopicResult
 import com.stonefive.chalkak.domain.model.PostImagePreparation
 import com.stonefive.chalkak.domain.model.PostImagePreparationResult
-import com.stonefive.chalkak.domain.model.PostModerationStatus
+import com.stonefive.chalkak.domain.model.PostSubmissionResult
 import com.stonefive.chalkak.domain.model.Topic
 import com.stonefive.chalkak.domain.model.photoedit.PhotoEdit
 import com.stonefive.chalkak.domain.repository.PostCreationRepository
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
-import okhttp3.MediaType.Companion.toMediaType
 
 class PostCreationRepositoryImpl(
-    private val remoteDataSource: PostCreationRemoteDataSource,
     private val topicRemoteDataSource: TopicRemoteDataSource,
     private val imageEncoder: PostImageEncoder,
-    private val imageUploader: PostImageUploader,
-    private val uploadedPhotoStore: UploadedPostPhotoStore? = null,
+    private val uploadQueue: PhotoUploadQueueRepositoryImpl,
     preparedImageDirectory: File? = null,
 ) : PostCreationRepository {
-    private val preparedImages = mutableMapOf<String, PreparedImage>()
+    private val preparedImages = mutableMapOf<String, File>()
     private val preparedImagesLock = Any()
 
     // 준비 목록은 메모리에만 있다. 앱 프로세스가 새로 시작해 이 저장소가 만들어지면 이전 실행이 남긴 파일을 지운다.
@@ -79,13 +69,8 @@ class PostCreationRepositoryImpl(
             }
 
             val preparation = PostImagePreparation(UUID.randomUUID().toString())
-            val preparedImage = PreparedImage(
-                sourceUri = imageUri,
-                edit = edit,
-                file = file,
-            )
             synchronized(preparedImagesLock) {
-                preparedImages[preparation.id] = preparedImage
+                preparedImages[preparation.id] = file
             }
             retained = true
             PostImagePreparationResult.Success(preparation)
@@ -98,147 +83,31 @@ class PostCreationRepositoryImpl(
         val preparedImage = synchronized(preparedImagesLock) {
             preparedImages.remove(preparation.id)
         }
-        preparedImage?.file?.delete()
+        preparedImage?.delete()
     }
 
-    override suspend fun createPost(
+    override suspend fun submitPost(
         preparation: PostImagePreparation,
         title: String?,
         description: String?,
         topic: Topic,
         instagramConsent: InstagramConsent,
-    ): PostCreationResult {
+    ): PostSubmissionResult {
         if (topic.id.isBlank() || topic.title.isBlank()) {
             discardPreparedImage(preparation)
-            return PostCreationResult.Failure(PostCreationFailure.InvalidResponse)
+            return PostSubmissionResult.Failure(PostCreationFailure.InvalidResponse)
         }
-
-        val preparedImage = synchronized(preparedImagesLock) {
+        val photo = synchronized(preparedImagesLock) {
             preparedImages.remove(preparation.id)
-        } ?: return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
+        } ?: return PostSubmissionResult.Failure(PostCreationFailure.ImagePreparationFailed)
 
-        var uploadFile = preparedImage.file
-        return try {
-            // 5분짜리 PUT URL이 글 쓰는 시간에 줄지 않도록 올리기 직전에 발급받는다.
-            val upload = when (val result = issueUploadPolicy()) {
-                is UploadPolicyResult.Success -> result.value
-                is UploadPolicyResult.Failure -> return PostCreationResult.Failure(result.reason)
-            }
-            if (uploadFile.length() !in 1..upload.maxBytes) {
-                val replacement = when (
-                    val result = imageEncoder.encode(
-                        preparedImage.sourceUri,
-                        upload.maxBytes,
-                        preparedImage.edit,
-                    )
-                ) {
-                    is PostImageEncodeResult.Success -> result.file
-                    else -> return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
-                }
-                uploadFile.delete()
-                uploadFile = replacement
-            }
-
-            if (!uploadFile.isFile || uploadFile.length() !in 1..upload.maxBytes) {
-                return PostCreationResult.Failure(PostCreationFailure.ImagePreparationFailed)
-            }
-
-            when (
-                imageUploader.upload(
-                    uploadUrl = upload.uploadUrl,
-                    contentType = upload.contentType,
-                    imageFile = uploadFile,
-                )
-            ) {
-                PostImageUploadResult.Success -> Unit
-
-                PostImageUploadResult.NetworkFailure -> {
-                    return PostCreationResult.Failure(PostCreationFailure.NetworkUnavailable)
-                }
-
-                PostImageUploadResult.InvalidUploadRequest,
-                PostImageUploadResult.Rejected,
-                -> return PostCreationResult.Failure(PostCreationFailure.UploadRejected)
-            }
-
-            val post = when (
-                val result = remoteDataSource.createPost(
-                    topicId = topic.id,
-                    photoUploadId = upload.uploadId,
-                    title = title.normalizedTitle(),
-                    description = description.normalizedDescription(),
-                    instagramUploadAgreed = instagramConsent.agreed,
-                    instagramId = instagramConsent.instagramId,
-                )
-            ) {
-                is ApiResult.Success -> result.value
-
-                is ApiResult.Failure -> {
-                    return PostCreationResult.Failure(result.error.toPostCreationFailure())
-                }
-            }
-            val moderationStatus = post.moderationStatus.toModerationStatus()
-                ?: return PostCreationResult.Failure(PostCreationFailure.InvalidResponse)
-            if (post.postId.isBlank()) {
-                return PostCreationResult.Failure(PostCreationFailure.InvalidResponse)
-            }
-            // 서버가 처리를 끝낼 때까지 홈에서 올린 사진을 보여 주도록 지우기 전에 보관한다.
-            if (moderationStatus == PostModerationStatus.VALIDATING) {
-                uploadedPhotoStore?.keep(post.postId, uploadFile)
-            }
-
-            PostCreationResult.Success(
-                PostCreation(
-                    postId = post.postId,
-                    topic = topic,
-                    moderationStatus = moderationStatus,
-                ),
-            )
-        } finally {
-            uploadFile.delete()
-        }
-    }
-
-    private suspend fun issueUploadPolicy(): UploadPolicyResult {
-        val upload = when (val result = remoteDataSource.createPostImageUpload()) {
-            is ApiResult.Success -> result.value
-            is ApiResult.Failure -> return UploadPolicyResult.Failure(result.error.toUploadPolicyFailure())
-        }
-        if (!upload.isUsable()) {
-            return UploadPolicyResult.Failure(PostCreationFailure.InvalidResponse)
-        }
-        return UploadPolicyResult.Success(upload)
-    }
-
-    private fun String?.normalizedTitle(): String? = takeIf { !it.isNullOrBlank() }
-
-    // 서버처럼 앞뒤 공백과 줄바꿈을 지우고, 비면 설명 없음으로 보낸다. 가운데 줄바꿈은 유지한다.
-    // 서버가 거부하는 NUL 문자는 미리 지운다.
-    private fun String?.normalizedDescription(): String? = this
-        ?.replace("\u0000", "")
-        ?.trim()
-        ?.takeIf(String::isNotEmpty)
-
-    private fun PostImageUploadResponse.isUsable(): Boolean {
-        if (
-            uploadId.isBlank() ||
-            uploadUrl.isBlank() ||
-            expiresInSeconds <= 0 ||
-            contentType.isBlank() ||
-            maxBytes <= 0
-        ) {
-            return false
-        }
-        val mediaType = runCatching { contentType.toMediaType() }.getOrNull()
-            ?: return false
-        return mediaType.type.equals("image", ignoreCase = true) &&
-            mediaType.subtype.equals("webp", ignoreCase = true)
-    }
-
-    private fun String.toModerationStatus(): PostModerationStatus? = when (this) {
-        "VALIDATING" -> PostModerationStatus.VALIDATING
-        "PENDING" -> PostModerationStatus.PENDING
-        else -> null
+        return uploadQueue.enqueue(
+            photo = photo,
+            title = title,
+            description = description,
+            topic = topic,
+            instagramConsent = instagramConsent,
+        )
     }
 
     private fun ApiError.toTopicFailure(): PostCreationFailure = when (this) {
@@ -253,50 +122,10 @@ class PostCreationRepositoryImpl(
         }
     }
 
-    private fun ApiError.toUploadPolicyFailure(): PostCreationFailure = when (this) {
-        ApiError.Network -> PostCreationFailure.NetworkUnavailable
-
-        ApiError.InvalidResponse -> PostCreationFailure.InvalidResponse
-
-        is ApiError.Http -> if (statusCode == HTTP_UNAUTHORIZED) {
-            PostCreationFailure.ReauthenticationRequired
-        } else {
-            PostCreationFailure.UploadRejected
-        }
-    }
-
-    private fun ApiError.toPostCreationFailure(): PostCreationFailure = when (this) {
-        ApiError.Network -> PostCreationFailure.NetworkUnavailable
-
-        ApiError.InvalidResponse -> PostCreationFailure.InvalidResponse
-
-        is ApiError.Http -> when {
-            statusCode == HTTP_UNAUTHORIZED -> PostCreationFailure.ReauthenticationRequired
-            message == ALREADY_SUBMITTED_MESSAGE -> PostCreationFailure.AlreadySubmitted
-            message == TOPIC_NOT_OPEN_MESSAGE -> PostCreationFailure.TopicNotOpen
-            message == INVALID_INSTAGRAM_ID_MESSAGE -> PostCreationFailure.InvalidInstagramId
-            else -> PostCreationFailure.PostCreationRejected
-        }
-    }
-
-    private data class PreparedImage(
-        val sourceUri: String,
-        val edit: PhotoEdit,
-        val file: File,
-    )
-
-    private sealed interface UploadPolicyResult {
-        data class Success(val value: PostImageUploadResponse) : UploadPolicyResult
-
-        data class Failure(val reason: PostCreationFailure) : UploadPolicyResult
-    }
-
     private companion object {
-        const val ALREADY_SUBMITTED_MESSAGE = "이미 해당 주제에 게시물을 작성했습니다."
         const val HTTP_UNAUTHORIZED = 401
 
         // 서버 업로드 정책의 최대 크기(5 MiB). 정책을 받기 전에 인코딩할 때 쓴다.
         const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
-        const val TOPIC_NOT_OPEN_MESSAGE = "현재 게시물을 작성할 수 없는 주제입니다."
     }
 }

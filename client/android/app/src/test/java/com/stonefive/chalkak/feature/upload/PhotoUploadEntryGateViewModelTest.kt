@@ -3,6 +3,8 @@ package com.stonefive.chalkak.feature.upload
 import com.stonefive.chalkak.MainDispatcherRule
 import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
 import com.stonefive.chalkak.core.ui.UiMessage
+import com.stonefive.chalkak.domain.model.PendingPhotoUpload
+import com.stonefive.chalkak.domain.model.PhotoUploadQueue
 import com.stonefive.chalkak.domain.model.TodayPostModerationStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatus
 import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
@@ -439,9 +441,73 @@ class PhotoUploadEntryGateViewModelTest {
         assertEquals(SHARED_IMAGE, store.pending.value)
         assertEquals(0, repository.requestCount)
     }
+
+    @Test
+    fun `올리는 중에는 업로드 화면을 열지 않는다`() = runTest {
+        // Given 대기 작업
+        // When  업로드를 연다
+        // Then  "사진을 전시하고 있어요. 잠시만 기다려 주세요." 토스트, 화면 이동 없음
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 29), isPosted = false))
+        val viewModel = photoUploadEntryGateViewModel(repository, uploadQueue = uploadingQueue("user-id"))
+
+        viewModel.openPhotoUpload()
+
+        assertEquals(
+            "사진을 전시하고 있어요. 잠시만 기다려 주세요.",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertNull(viewModel.uiState.value.uploadableTopicDate)
+        assertFalse(viewModel.uiState.value.isChecking)
+        assertEquals(0, repository.requestCount)
+    }
+
+    @Test
+    fun `올리는 중에는 공유 사진으로도 업로드 화면을 열지 않는다`() = runTest {
+        // Given 대기 작업, 공유 사진 a.jpg
+        // When  공유 사진으로 업로드를 연다
+        // Then  TC 25와 같은 토스트, 열 수 없음 결과, 공유 사진은 비운다
+        val repository = FakePhotoUploadEntryRepository(todayPostStatus(LocalDate.of(2026, 12, 29), isPosted = false))
+        val store = PendingSharedPhotoStore().apply { enqueue(SHARED_IMAGE) }
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = repository,
+            pendingSharedPhoto = store,
+            uploadQueue = uploadingQueue("user-id"),
+        )
+
+        viewModel.openSharedPhotoUpload(SHARED_IMAGE)
+
+        assertEquals(
+            "사진을 전시하고 있어요. 잠시만 기다려 주세요.",
+            (viewModel.uiState.value.pendingMessage as? UiMessage.Toast)?.text,
+        )
+        assertEquals(SharedPhotoEntry.Unavailable, viewModel.uiState.value.sharedPhotoEntry)
+        assertNull(store.pending.value)
+        assertEquals(0, repository.requestCount)
+    }
+
+    @Test
+    fun `다른 계정이 올리는 중이면 업로드 화면을 연다`() = runTest {
+        // Given 다른 계정의 대기 작업
+        // When  업로드를 연다
+        // Then  주제 날짜로 연다
+        val viewModel = photoUploadEntryGateViewModel(
+            repository = FakePhotoUploadEntryRepository(
+                todayPostStatus(LocalDate.of(2026, 12, 29), isPosted = false),
+            ),
+            uploadQueue = uploadingQueue("user-b"),
+        )
+
+        viewModel.openPhotoUpload()
+
+        assertEquals(LocalDate.of(2026, 12, 29), viewModel.uiState.value.uploadableTopicDate)
+    }
 }
 
 private const val SHARED_IMAGE = "file:///cache/shared/a.jpg"
+
+private fun uploadingQueue(userId: String) = PhotoUploadQueue(
+    pending = listOf(PendingPhotoUpload("job-1", userId, LocalDate.of(2026, 12, 29), "/jobs/job-1/photo.webp")),
+)
 
 private fun todayPostStatus(
     topicDate: LocalDate,
@@ -459,10 +525,12 @@ private fun photoUploadEntryGateViewModel(
     repository: PhotoUploadEntryRepository,
     sessionState: UserSessionState = UserSessionState.Authenticated("user-id"),
     pendingSharedPhoto: PendingSharedPhotoStore = PendingSharedPhotoStore(),
+    uploadQueue: PhotoUploadQueue = PhotoUploadQueue(),
 ) = PhotoUploadEntryGateViewModel(
     repository = repository,
     sessionState = MutableStateFlow(sessionState),
     pendingSharedPhoto = pendingSharedPhoto,
+    uploadQueue = MutableStateFlow(uploadQueue),
 )
 
 private class FakePhotoUploadEntryRepository(

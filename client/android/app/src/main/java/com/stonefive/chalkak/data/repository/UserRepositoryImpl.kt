@@ -1,12 +1,14 @@
 package com.stonefive.chalkak.data.repository
 
-import com.stonefive.chalkak.data.local.auth.LocalSession
 import com.stonefive.chalkak.data.local.auth.SessionStore
+import com.stonefive.chalkak.data.local.auth.userIdOrNull
 import com.stonefive.chalkak.data.remote.ApiError
 import com.stonefive.chalkak.data.remote.ApiResult
 import com.stonefive.chalkak.data.remote.signature.SignatureUploadResult
 import com.stonefive.chalkak.data.remote.signature.SignatureUploader
 import com.stonefive.chalkak.data.remote.user.UserDataSource
+import com.stonefive.chalkak.data.upload.PhotoUploadCanceller
+import com.stonefive.chalkak.data.upload.cancelAllOrIgnore
 import com.stonefive.chalkak.domain.model.AccountWithdrawalException
 import com.stonefive.chalkak.domain.model.SignatureUpdateFailure
 import com.stonefive.chalkak.domain.model.SignatureUpdateResult
@@ -24,6 +26,7 @@ class UserRepositoryImpl(
     private val signatureUploader: SignatureUploader,
     private val sessionStore: SessionStore,
     private val instagramConsentPreferences: InstagramConsentPreferenceRepository? = null,
+    private val uploadCanceller: PhotoUploadCanceller? = null,
 ) : UserRepository {
     override suspend fun getMySignature(): UserProfile = when (
         val result = userDataSource.getMySignature()
@@ -83,14 +86,12 @@ class UserRepositoryImpl(
     }
 
     override suspend fun withdraw() {
-        val userId = when (val session = sessionStore.session.value) {
-            is LocalSession.Authenticated -> session.credentials.userId
-            is LocalSession.ReauthenticationRequired -> session.userId
-            else -> null
-        }
+        val userId = sessionStore.session.value
+            .userIdOrNull()
         when (val result = userDataSource.deleteMyAccount()) {
             is ApiResult.Success -> {
                 try {
+                    if (userId != null) uploadCanceller?.cancelAllOrIgnore(userId)
                     if (userId != null) instagramConsentPreferences?.clear(userId)
                 } catch (cancellation: CancellationException) {
                     throw cancellation

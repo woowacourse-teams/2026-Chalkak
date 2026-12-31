@@ -4,19 +4,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stonefive.chalkak.core.share.PendingSharedPhotoStore
 import com.stonefive.chalkak.core.ui.UiMessage
+import com.stonefive.chalkak.domain.model.PhotoUploadQueue
 import com.stonefive.chalkak.domain.model.TodayPostStatusFailure
 import com.stonefive.chalkak.domain.model.TodayPostStatusResult
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.PhotoUploadEntryRepository
+import com.stonefive.chalkak.domain.repository.PhotoUploadQueueRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -26,16 +31,19 @@ class PhotoUploadEntryGateViewModel(
     private val sessionState: StateFlow<UserSessionState>,
     private val pendingSharedPhoto: PendingSharedPhotoStore = PendingSharedPhotoStore(),
     private val launchContext: CoroutineContext = EmptyCoroutineContext,
+    private val uploadQueue: Flow<PhotoUploadQueue> = flowOf(PhotoUploadQueue()),
 ) : ViewModel() {
     @Inject
     constructor(
         repository: PhotoUploadEntryRepository,
         authRepository: AuthRepository,
         pendingSharedPhoto: PendingSharedPhotoStore,
+        uploadQueueRepository: PhotoUploadQueueRepository,
     ) : this(
         repository = repository,
         sessionState = authRepository.sessionState,
         pendingSharedPhoto = pendingSharedPhoto,
+        uploadQueue = uploadQueueRepository.queue,
     )
 
     private val _uiState = MutableStateFlow(PhotoUploadEntryGateUiState())
@@ -46,13 +54,18 @@ class PhotoUploadEntryGateViewModel(
     fun openPhotoUpload() {
         if (_uiState.value.isChecking) return
 
-        if (sessionState.value !is UserSessionState.Authenticated) {
+        val session = sessionState.value as? UserSessionState.Authenticated
+        if (session == null) {
             _uiState.update { it.copy(pendingMessage = nextToast(PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE)) }
             return
         }
 
         _uiState.update { it.copy(isChecking = true) }
         viewModelScope.launch(launchContext) {
+            if (isUploading(session.userId)) {
+                _uiState.update { it.copy(isChecking = false, pendingMessage = nextToast(UPLOADING_MESSAGE)) }
+                return@launch
+            }
             when (val result = repository.getTodayPostStatus()) {
                 is TodayPostStatusResult.Success -> {
                     if (result.value.isPosted) {
@@ -83,7 +96,8 @@ class PhotoUploadEntryGateViewModel(
         val state = _uiState.value
         if (state.isChecking || state.sharedPhotoEntry != null) return
 
-        if (sessionState.value !is UserSessionState.Authenticated) {
+        val session = sessionState.value as? UserSessionState.Authenticated
+        if (session == null) {
             _uiState.update {
                 it.copy(
                     pendingMessage = nextToast(PHOTO_UPLOAD_LOGIN_REQUIRED_MESSAGE),
@@ -95,6 +109,17 @@ class PhotoUploadEntryGateViewModel(
 
         _uiState.update { it.copy(isChecking = true) }
         viewModelScope.launch(launchContext) {
+            if (isUploading(session.userId)) {
+                pendingSharedPhoto.consume(image)
+                _uiState.update {
+                    it.copy(
+                        isChecking = false,
+                        pendingMessage = nextToast(UPLOADING_MESSAGE),
+                        sharedPhotoEntry = SharedPhotoEntry.Unavailable,
+                    )
+                }
+                return@launch
+            }
             val result = todayPostStatusForCurrentSession()
             // 확인하는 사이 로그인이 풀렸으면 이전 세션의 응답으로 열지 않는다.
             val entry = if (result == null) {
@@ -117,6 +142,12 @@ class PhotoUploadEntryGateViewModel(
             _uiState.update { it.copy(isChecking = false, sharedPhotoEntry = entry) }
         }
     }
+
+    // 서버에는 아직 게시물이 없어도 이 기기에서 올리는 중이면 같은 주제에 또 올릴 수 없다.
+    private suspend fun isUploading(userId: String): Boolean = uploadQueue
+        .first()
+        .pending
+        .any { it.userId == userId }
 
     /** 공유 사진으로 업로드 화면을 연 뒤 부른다. 사진을 먼저 비워 같은 사진으로 다시 확인하지 않게 한다. */
     fun onSharedPhotoUploadOpened(image: String) {
@@ -234,6 +265,7 @@ sealed interface SharedPhotoEntry {
 }
 
 const val ALREADY_POSTED_MESSAGE = "이미 이 주제에 게시물을 작성했어요."
+const val UPLOADING_MESSAGE = "사진을 전시하고 있어요. 잠시만 기다려 주세요."
 const val NO_OPEN_TOPIC_MESSAGE = "지금 참여할 수 있는 주제가 없어요."
 const val SUSPENDED_MEMBER_MESSAGE = "이용이 정지되어 게시물을 작성할 수 없어요."
 const val TODAY_POST_STATUS_ERROR_MESSAGE = "게시물 작성 여부를 확인하지 못했어요. 다시 시도해 주세요."

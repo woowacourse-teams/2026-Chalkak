@@ -10,10 +10,11 @@ import com.stonefive.chalkak.core.crash.CrashReporter
 import com.stonefive.chalkak.core.ui.TextInput
 import com.stonefive.chalkak.core.ui.UiMessage
 import com.stonefive.chalkak.domain.model.PostCreationFailure
-import com.stonefive.chalkak.domain.model.PostCreationResult
 import com.stonefive.chalkak.domain.model.PostCreationTopicResult
 import com.stonefive.chalkak.domain.model.PostImagePreparation
 import com.stonefive.chalkak.domain.model.PostImagePreparationResult
+import com.stonefive.chalkak.domain.model.PostSubmissionResult
+import com.stonefive.chalkak.domain.model.TodayPostModerationStatus
 import com.stonefive.chalkak.domain.model.Topic
 import com.stonefive.chalkak.domain.model.UserSessionState
 import com.stonefive.chalkak.domain.model.photoedit.PhotoEdit
@@ -21,8 +22,8 @@ import com.stonefive.chalkak.domain.repository.AppConfigRepository
 import com.stonefive.chalkak.domain.repository.AuthRepository
 import com.stonefive.chalkak.domain.repository.InstagramConsentPreferenceRepository
 import com.stonefive.chalkak.domain.repository.PostCreationRepository
-import com.stonefive.chalkak.feature.instagramconsent.INVALID_INSTAGRAM_ID_MESSAGE
 import com.stonefive.chalkak.feature.instagramconsent.InstagramConsentInputState
+import com.stonefive.chalkak.feature.instagramconsent.isValidInstagramId
 import com.stonefive.chalkak.feature.instagramconsent.toInputState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -392,6 +393,11 @@ class PhotoUploadViewModel(
         if (!state.canSubmit) return
         consentGeneration++
         val imageUri = state.selectedImage ?: return
+        if (state.instagramConsent.agreed && !isValidInstagramId(instagramId.text)) {
+            // ID 칸 아래에 오류를 보여 주므로 토스트는 띄우지 않는다. 스위치와 입력한 ID는 그대로 둔다.
+            _uiState.update { it.copy(instagramConsent = it.instagramConsent.withInvalidInstagramId()) }
+            return
+        }
         val topic = creationTopic
         if (topic == null) {
             loadCreationTopic(submitAfterLoad = true)
@@ -521,7 +527,7 @@ class PhotoUploadViewModel(
         submissionJob = viewModelScope.launch {
             try {
                 when (
-                    val result = postCreationRepository.createPost(
+                    val result = postCreationRepository.submitPost(
                         preparation = preparation,
                         title = captionText,
                         description = descriptionText,
@@ -529,7 +535,7 @@ class PhotoUploadViewModel(
                         instagramConsent = instagramConsent,
                     )
                 ) {
-                    is PostCreationResult.Success -> {
+                    PostSubmissionResult.Enqueued -> {
                         if (requestUserId != null) {
                             try {
                                 instagramConsentPreferences?.save(requestUserId, instagramConsent)
@@ -546,13 +552,13 @@ class PhotoUploadViewModel(
                                     imageModel = imageUri,
                                     edit = edit,
                                     caption = captionText,
-                                    content = result.value.toSuccessContent(),
+                                    content = topic.toSuccessContent(),
                                 ),
                             )
                         }
                     }
 
-                    is PostCreationResult.Failure -> {
+                    is PostSubmissionResult.Failure -> {
                         _uiState.update {
                             it.copy(imagePreparationStatus = ImagePreparationStatus.Failed)
                         }
@@ -629,16 +635,6 @@ class PhotoUploadViewModel(
     }
 
     private fun handleTransientFailure(failure: PostCreationFailure) {
-        if (failure == PostCreationFailure.InvalidInstagramId) {
-            // ID 칸 아래에 오류를 보여 주므로 토스트는 띄우지 않는다. 스위치와 입력한 ID는 그대로 둔다.
-            _uiState.update {
-                it.copy(
-                    isSubmitting = false,
-                    instagramConsent = it.instagramConsent.withInvalidInstagramId(),
-                )
-            }
-            return
-        }
         if (failure == PostCreationFailure.ReauthenticationRequired) {
             _uiState.update { it.copy(isSubmitting = false, isReauthenticationRequired = true) }
             return
@@ -670,21 +666,18 @@ class PhotoUploadViewModel(
         }
     }
 
-    private fun com.stonefive.chalkak.domain.model.PostCreation.toSuccessContent() = PhotoUploadSuccessContent(
-        date = topic.date,
-        topic = topic.title,
-        moderationStatus = moderationStatus.name,
+    // 아직 서버에 올리기 전이라 서버가 막 받은 게시물과 같은 "사진을 확인하고 있어요" 문구가 나오게 한다.
+    private fun Topic.toSuccessContent() = PhotoUploadSuccessContent(
+        date = date,
+        topic = title,
+        moderationStatus = TodayPostModerationStatus.VALIDATING.name,
     )
 
     private fun PostCreationFailure.toMessage(): String = when (this) {
         PostCreationFailure.NetworkUnavailable -> "네트워크 연결을 확인해 주세요."
         PostCreationFailure.ImagePreparationFailed -> "사진을 준비하지 못했어요. 다시 시도해 주세요."
-        PostCreationFailure.UploadRejected -> "사진을 업로드하지 못했어요. 다시 시도해 주세요."
         PostCreationFailure.PostCreationRejected -> "전시를 완료하지 못했어요. 다시 시도해 주세요."
-        PostCreationFailure.AlreadySubmitted -> "이미 이 주제에 전시한 사진이 있어요."
-        PostCreationFailure.TopicNotOpen -> "주제가 변경되어 전시할 수 없어요."
         PostCreationFailure.InvalidResponse -> GENERIC_ERROR_MESSAGE
-        PostCreationFailure.InvalidInstagramId -> INVALID_INSTAGRAM_ID_MESSAGE
         PostCreationFailure.ReauthenticationRequired -> error("Handled before message mapping")
     }
 

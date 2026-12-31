@@ -17,3 +17,7 @@ sealed interface ApiError {
         val message: String? = null,
     ) : ApiError
 }
+
+/** 같은 요청을 나중에 다시 보내면 될 수 있는 응답이다(5xx, 요청 시간 초과 408, 너무 많은 요청 429). */
+internal fun isTransientHttpStatus(statusCode: Int): Boolean =
+    statusCode >= 500 || statusCode == 408 || statusCode == 429
